@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { KINDS, against, isLoad, kindOf, note, strained, sum, teach } from './load'
-import type { Kind, Ran } from './load'
+import { KINDS, against, ended, isLoad, kindOf, note, strained, stuck, sum, teach } from './load'
+import type { Kind, Mark, Ran } from './load'
 
 const T = 30_000_000
 
@@ -47,7 +47,7 @@ describe('sum', () => {
   test('takes the middle of the last five and the share agents stood', () => {
     const all = [ran(-40, 900, 1, 9), ran(-20, 600, 1, 1), ran(-10, 600, 2, 3), ran(-5, 300, 1, 2), ran(0, 300, 2, 4, false)]
     // 10 + 10 + 5 minutes of one agent's thirty.
-    expect(sum(all, T, 0.5)).toEqual({ slow: 3, stand: 0.83 })
+    expect(sum(all, T, 0.5)).toEqual({ slow: 3, stand: 0.83, of: 4 })
     expect(strained(sum(all, T, 0.5))).toBe(true)
     expect(strained(sum(all, T, 2))).toBe(false)
   })
@@ -55,18 +55,38 @@ describe('sum', () => {
     const all = [ran(-29, 3600, 1, 2), ran(-1, 6, 2, 2), ran(0, 6, 1, 2)]
     expect(sum(all, T, 0.5)!.stand).toBe(0.04)
   })
-  test('is silent on one kind, on two commands, without agents', () => {
+  test('is silent on one kind and on two commands; without agents nobody stands', () => {
     expect(sum([ran(-3, 60, 1, 3), ran(-2, 60, 1, 3), ran(-1, 60, 1, 3)], T, 1)).toBe(undefined)
     expect(sum([ran(-3, 60, 1, 3), ran(-2, 60, 2, 3)], T, 1)).toBe(undefined)
-    expect(sum([ran(-3, 60, 1, 3), ran(-2, 60, 2, 3), ran(-1, 60, 1, 3)], T, 0)).toBe(undefined)
+    expect(sum([ran(-3, 60, 1, 3), ran(-2, 60, 2, 3), ran(-1, 60, 1, 3)], T, 0)).toEqual({ slow: 3, stand: 0, of: 3 })
   })
 })
 
-test('two weeks of it take under 9 KB', () => {
+test('one mark for a half hour, whoever adds to it', () => {
+  const at = Math.floor(T / 30) * 30
+  let log = note([], at + 3, { slow: 2, stand: 1, of: 3 })
+  log = note(log, at + 20, { slow: 4, stand: 0, of: 1 })
+  expect(log).toEqual([[at, 2.5, 0.75, 4]])
+  expect(note(log, at + 31, { slow: 1, stand: 0, of: 5 }).length).toBe(2)
+})
+
+test('a command away for twice its usual time counts before it ends', () => {
+  const kinds: Kind[] = [[1, 600, 9, 0, T], [2, 600, 9, 0, T]]
+  const away = [{ t: T - 25, kind: 1, agent: true }, { t: T - 15, kind: 2, agent: true }, { t: T - 90, kind: 3, agent: true }]
+  expect(stuck(away, kinds, T).map(x => [x.kind, x.x])).toEqual([[1, 2.5]])
+})
+
+test('reads which task a notification speaks of', () => {
+  expect(ended('<task-notification>\n<task-id>b1x-2</task-id>\n<status>completed</status>')).toEqual({ id: 'b1x-2', ok: true })
+  expect(ended('<task-id>b1</task-id><status>failed</status>')).toEqual({ id: 'b1', ok: false })
+  expect(ended('hello')).toBe(undefined)
+})
+
+test('the record of commands stays under 14 KB', () => {
   let k: Kind[] = []
   for (let i = 0; i < 40; i++) k = teach(k, 4_000_000_000 + i, 1234.56, T)
-  let log: [number, number, number][] = []
-  for (let i = 0; i < 700; i++) log = note(log, T + i * 30, { slow: 12.34, stand: 0.67 })
+  let log: Mark[] = []
+  for (let i = 0; i < 700; i++) log = note(log, T + i * 30, { slow: 12.34, stand: 0.67, of: 25 })
   expect(isLoad({ k, log })).toBe(true)
-  expect(JSON.stringify({ k, log }).length).toBeLessThan(9 * 1024)
+  expect(JSON.stringify({ k, log }).length).toBeLessThan(14 * 1024)
 })

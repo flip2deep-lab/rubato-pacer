@@ -328,3 +328,28 @@ test('commands of agents are weighed every half hour, and their text is not kept
   expect(k.every((x: number[]) => x[1] === 60)).toBe(true)
   expect(JSON.stringify([...w.keys()].map(x => w.get(x))).includes('secret')).toBe(false)
 })
+
+test('a background command is timed to its notification, which passes unchanged', async ($, on) => {
+  const kinds = ['npm test', 'make all'].map((c, i) => [kindOf(c)!, 60, 9, 0, START / MIN + i])
+  const { w, measure } = await auto(any($), on, { cfg: { mode: 'log' }, cmd: { k: kinds, log: [] } })
+  const post = (i: number, command: string) => any($).classic.PostToolUse({
+    hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command, run_in_background: true },
+    tool_response: { backgroundTaskId: `b${i}` }, tool_use_id: `u${i}`, duration_ms: 20,
+  })
+  await post(0, 'npm test')
+  await post(1, 'make all')
+  await post(2, 'npm test')
+  await w.clock.advance(6 * MIN)
+  const text = '<task-id>b0</task-id><status>completed</status>'
+  const back = await any($).prompt.submit({ text, origin: { kind: 'task-notification' } })
+  expect(back.text).toBe(text)
+  for (let i = 0; i < 6; i++) {
+    await w.clock.advance(5 * MIN)
+    await measure()
+  }
+  const { log } = w.get('cmd')
+  expect(log.length).toBe(1)
+  // One came back after 6 minutes; two are still away: a queue is seen before it ends.
+  expect(log[0][3]).toBe(3)
+  expect(log[0][1] > 20).toBe(true)
+})

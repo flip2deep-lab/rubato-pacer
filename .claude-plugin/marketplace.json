@@ -1,0 +1,6 @@
+{
+  "name": "rubato",
+  "description": "Rubato, a pacer for background agents",
+  "owner": { "name": "Rubato contributors" },
+  "plugins": [{ "name": "rubato", "source": "./", "description": "Experimental. Paces background agents by the five-hour usage limit" }]
+}

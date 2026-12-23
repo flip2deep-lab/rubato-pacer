@@ -8,8 +8,8 @@ import type { Crew } from './journal'
 import { advise, judge } from './judge'
 import type { Advice, Verdict } from './judge'
 import { goal, learn, plain as firstPrice } from './pace'
-import { SPAN, against, isLoad, kindOf, note, strained, sum, teach, worth } from './load'
-import type { Ran } from './load'
+import { SPAN, against, ended, isLoad, kindOf, note, strained, stuck, sum, teach, worth } from './load'
+import type { Away, Ran } from './load'
 import { QUEUED, PATIENCE, almost, bare, dropped, failed, give, isPlaces, plain, take, tooLong } from './queue'
 import type { Held } from './queue'
 import { HEARTBEAT, MODES, SILENT, TARGET, isBeat, isCal, isHist, isWin } from './shape'
@@ -52,6 +52,8 @@ let woke = 0
 let warned = 0
 // how the computer keeps up
 let ran: Ran[] = []
+/** By task id. */
+const away = new Map<string, Away>()
 let fresh = 0
 let worked: [number, number][] = []
 let noted = 0
@@ -144,20 +146,27 @@ async function look($: EngineInterface, limits: readonly Limit[], fresh: boolean
   await show($, how, now, all.n)
 }
 
+function finished(t: number, s: number, kind: number, agent: boolean): void {
+  if (!worth(s) || ran.length >= 500) return
+  ran.push({ t, s, kind, x: 0, agent })
+  fresh += 1
+}
+
 /** Every half hour with commands in it: what was usual, and how far from it this one was. */
 async function weigh($: EngineInterface, now: number, n: number): Promise<void> {
   worked = [...worked.filter(x => now - x[0] < SPAN), [now, n]]
   // The first half hour is waited for: one command alone would be learned before it is weighed.
   if (noted === 0) noted = now
-  if (fresh === 0 || now - noted < SPAN) return
+  if ((fresh === 0 && away.size === 0) || now - noted < SPAN) return
   noted = now
   const agents = worked.slice(1).reduce((s, [t], i) => s + (worked[i]![1] * Math.min(SILENT, t - worked[i]![0])) / 60, 0)
-  const late = ran.slice(-fresh)
+  for (const [id, a] of away) if (now - a.t > 360) away.delete(id)
+  const late = fresh === 0 ? [] : ran.slice(-fresh)
   fresh = 0
   await swap($, 'cmd', isLoad, old => {
     const kinds = old?.k ?? []
     ran = ran.map(x => (x.x === 0 ? { ...x, x: against(kinds, x.kind, x.s) } : x)).filter(x => now - x.t < SPAN)
-    const x = sum(ran, now, agents)
+    const x = sum([...ran, ...stuck(away.values(), kinds, now)], now, agents)
     return {
       k: strained(x) ? kinds : late.reduce((k, c) => teach(k, c.kind, c.s, now), kinds),
       log: x === undefined ? (old?.log ?? []) : note(old?.log ?? [], now, x),
@@ -391,14 +400,28 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   on('classic.PostToolUse', async ($, e, next) => {
-    const s = (e.duration_ms ?? 0) / 1000
     const command = (e.tool_input as { command?: unknown } | null)?.command
-    if (!off && e.tool_name === 'Bash' && typeof command === 'string' && worth(s)) {
+    if (!off && e.tool_name === 'Bash' && typeof command === 'string') {
       const kind = kindOf(command)
-      if (kind !== undefined && ran.length < 500) {
-        ran.push({ t: await minutes($), s, kind, x: 0, agent: e.agent_id !== undefined })
-        fresh += 1
-      }
+      const id = (e.tool_response as { backgroundTaskId?: unknown } | null)?.backgroundTaskId
+      const agent = e.agent_id !== undefined
+      if (kind === undefined) return next(e)
+      if (typeof id === 'string') {
+        if (away.size < 100) away.set(id, { t: await minutes($), kind, agent })
+      } else finished(await minutes($), (e.duration_ms ?? 0) / 1000, kind, agent)
+    }
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // A background command came back. It is only read here, and passed on as it is.
+  on('prompt.submit', { origin: { kind: 'task-notification' } }, async ($, e, next) => {
+    const done = away.size === 0 ? undefined : ended(e.text)
+    const a = done === undefined ? undefined : away.get(done.id)
+    if (done !== undefined && a !== undefined) {
+      away.delete(done.id)
+      const now = await minutes($)
+      // An agent does not stand while its command is in the background.
+      if (done.ok) finished(now, (now - a.t) * 60, a.kind, false)
     }
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -410,6 +433,7 @@ export const register: Register = (on, options) => {
       off = true
       ran = []
       fresh = 0
+      away.clear()
       await tail
       const all = held.length
       await pump($, true)
