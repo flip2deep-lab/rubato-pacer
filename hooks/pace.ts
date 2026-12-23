@@ -49,8 +49,9 @@ export function learn(cal: Cal | undefined, r: number, s: Sums, first: number | 
   return { r, b0: cal?.b0 ?? first!, s: s.map((x, i) => (x + old[i]!) * FADE) as Sums }
 }
 
-/** The part of the time a conversation works, over `t` hours in which it worked `h`. */
-export const share = (h: number, t: number) => (h + 0.5) / (t + 0.5)
+/** Conversations at work on average, over `t` hours in which they worked `h`; `m` work now.
+ * It begins with half an hour of those seen now: begun with one, six of them would be counted as three. */
+export const share = (h: number, t: number, m = 1) => (h + 0.5 * Math.max(1, m)) / (t + 0.5)
 
 export type Sight = {
   used: number // percent at the last reading
@@ -86,8 +87,9 @@ export function pace(x: Sight): Pace {
 /** What came after the last change of account or plan. */
 const since = (rows: readonly Row[]) => rows.slice(rows.findLastIndex(x => (x[10] & EARLY) !== 0) + 1)
 
-/** The percent this window may take, so the weekly limit lasts. */
-export function goal(all: readonly Row[], week: Reading | null, now: number, target: number, stop: number, each?: number): number {
+/** The percent this window may reach, so the weekly limit lasts; `used` is what it has taken already.
+ * In `log` nothing was held to its goal, so such a window is no sign of a wish for more. */
+export function goal(all: readonly Row[], week: Reading | null, now: number, target: number, stop: number, used = 0, each?: number): number {
   if (week === null || week.r <= now) return target
   if (week.p >= stop) return 0
   const rows = since(all)
@@ -97,12 +99,12 @@ export function goal(all: readonly Row[], week: Reading | null, now: number, tar
     // What seven days would have asked for with every window free to reach the target.
     const asked = rows
       .filter(x => x[0] > now - WEEK)
-      .reduce((sum, x) => sum + x[3] * (x[1] >= 0.9 * x[11] ? Math.max(1, target / Math.max(x[11], 10)) : 1), 0)
-    if (asked > 0) aim = Math.min(aim, (target * (stop - week.p)) / ((asked * days) / 7))
+      .reduce((sum, x) => sum + x[3] * (x[4] > 0 && x[1] >= 0.9 * x[11] ? Math.max(1, target / Math.max(x[11], 10)) : 1), 0)
+    if (asked > 0) aim = Math.min(aim, used + (Math.max(0, target - used) * (stop - week.p)) / ((asked * days) / 7))
   }
   const five = rows.reduce((sum, x) => sum + x[1] - x[14], 0)
   const k = each ?? (five >= 50 ? rows.reduce((sum, x) => sum + x[3], 0) / five : WEEKLY)
-  if (k > 0) aim = Math.min(aim, (stop - week.p) / (k * Math.min(1, (days * 24) / 5)))
+  if (k > 0) aim = Math.min(aim, used + (stop - week.p) / (k * Math.min(1, (days * 24) / 5)))
   return aim
 }
 

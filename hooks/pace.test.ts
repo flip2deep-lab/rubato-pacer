@@ -78,15 +78,15 @@ describe('how many agents fit', () => {
 })
 
 /** a window that closed `ago` minutes ago: used, weekly points spent, goal, error, expected spending */
-const row = (ago: number, used: number, spent: number, aim = 92, err = 0, f = 0, marks = 0): Row =>
-  [T - ago, used, 40, spent, 0, 0, 5, 20, 5, 1, marks, aim, err, f, 0, 0, 0, 0]
+const row = (ago: number, used: number, spent: number, aim = 92, err = 0, f = 0, marks = 0, mode = 2): Row =>
+  [T - ago, used, 40, spent, mode, 0, 5, 20, 5, 1, marks, aim, err, f, 0, 0, 0, 0]
 
 describe('the goal of a window', () => {
   const day = 1440
   const left = (p: number, days: number) => ({ r: T + days * day, p })
   /** a week that spent `d7` points, and one window before it to show a week is known */
   const past = (d7: number): Row[] => [row(WEEK + 10, 92, 0), row(day, 92, d7)]
-  const of = (rows: Row[], p: number, days: number) => near(goal(rows, left(p, days), T, 92, 98, 0.13), 1)
+  const of = (rows: Row[], p: number, days: number) => near(goal(rows, left(p, days), T, 92, 98, 0, 0.13), 1)
 
   test('nothing spent before', () => expect(of(past(0), 40, 3)).toBe(92))
   test('more asked than the week holds', () => expect(of(past(196), 49, 3.5)).toBe(46))
@@ -102,6 +102,17 @@ describe('the goal of a window', () => {
     const rows = [row(WEEK + 10, 92, 0), row(day, 46, 50, 46)]
     // 50 points at a goal of 46 are 100 at 92: 92 * 49 / (100 * 0.5) = 90.2
     expect(of(rows, 49, 3.5)).toBe(90.2)
+  })
+  test('one that was only recorded was held to nothing', () => {
+    const rows = [row(WEEK + 10, 92, 12, 35.8, 0, 0, 0, 0), ...Array.from({ length: 21 }, (_, i) => row(480 * (21 - i) - 1, 92, 12, 35.8, 0, 0, 0, 0))]
+    // 92 * 98 / 252
+    expect(of(rows, 0, 7)).toBe(35.8)
+  })
+  test('what the window has taken already is not taken again', () => {
+    const from = (rows: Row[], p: number, days: number, used: number) => near(goal(rows, left(p, days), T, 92, 98, used, 0.13), 1)
+    expect(from([], 90, 4, 50)).toBe(92)
+    // 60 + 32 * 98 / 196
+    expect(from(past(196), 0, 7, 60)).toBe(76)
   })
   test('one that never came near its goal is counted as it was', () => {
     const rows = [row(WEEK + 10, 92, 0), row(day, 20, 50, 46)]

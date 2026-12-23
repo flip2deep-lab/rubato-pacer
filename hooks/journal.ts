@@ -118,7 +118,8 @@ export function rowOf({ win, early }: { win: Win; early: boolean }, mode: Mode):
 /** Adds a closed window once, whoever comes first, and folds what is over eight weeks old into weeks. */
 export function record(hist: Hist | undefined, row: Row, now: number): Hist | undefined {
   const h = hist ?? { rows: [], weeks: [], resets: [] }
-  if (h.rows.some(x => x[0] === row[0])) return undefined
+  // A limit given anew before its reset leaves two windows with one reset: the first is marked early.
+  if (h.rows.some(x => x[0] === row[0] && (x[10] & EARLY) === (row[10] & EARLY))) return undefined
   const all = [...h.rows, row].sort((a, b) => a[0] - b[0])
   const weeks = h.weeks.map(x => [...x] as Week)
   for (const old of all.filter(x => x[0] < now - KEEP)) {

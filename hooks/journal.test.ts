@@ -154,6 +154,13 @@ describe('history', () => {
     expect(record(one, row(T), T)).toBe(undefined)
     expect(one.rows.length).toBe(1)
   })
+  test('two windows with one reset are both kept, the first of them marked early', () => {
+    const first = [...row(T)] as Row
+    first[10] = EARLY
+    const both = record(record(undefined, first, T - 60), row(T), T)!
+    expect(both.rows.map(x => x[10])).toEqual([EARLY, 0])
+    expect(record(both, row(T), T)).toBe(undefined)
+  })
   test('the weekly percent keeps the last value before each reset', () => {
     let h = recordWeek(undefined, { r: T + 100, p: 40 })
     h = recordWeek(h, { r: T + 101, p: 45 })

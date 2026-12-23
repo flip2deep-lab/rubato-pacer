@@ -120,7 +120,7 @@ async function look($: EngineInterface, limits: readonly Limit[], fresh: boolean
       }
     }
     if (win !== undefined && win.goal < 0) {
-      win = { ...win, goal: goal((await load($, 'hist', isHist))?.rows ?? [], win.w, now, set.target, set.week) }
+      win = { ...win, goal: goal((await load($, 'hist', isHist))?.rows ?? [], win.w, now, set.target, set.week, win.p) }
     }
     const week = win?.w ?? ended?.win.w ?? null
     if (week !== null && week !== undefined && (ended !== undefined || week.p !== old?.w?.p)) {

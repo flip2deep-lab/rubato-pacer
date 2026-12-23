@@ -29,7 +29,7 @@ export function judge(win: Win | undefined, cal: Cal | undefined, hist: Hist | u
   const goal = spent ? 0 : win.goal < 0 ? set.target : win.goal
   const left = (win.r - now) / 60
   const x = pace({
-    ...sight(win), b: cost?.b ?? 0, c: cost?.c ?? 1, m: share(win.H, (now - win.from) / 60), n, left, goal, top: set.agents,
+    ...sight(win), b: cost?.b ?? 0, c: cost?.c ?? 1, m: share(win.H, (now - win.from) / 60, win.m), n, left, goal, top: set.agents,
   })
   const [quiet, points] = win.alone
   const talk = x.can === 0 && !spent && quiet >= 0.5 && x.used + (points / quiet) * left >= goal

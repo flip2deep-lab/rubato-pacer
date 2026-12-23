@@ -55,3 +55,24 @@ describe('a verdict', () => {
     expect(advise({ know: false, why: 'old' }, 2)).toBe('unknown')
   })
 })
+
+describe('few agents, many conversations', () => {
+  // Six conversations and two agents, later one, spend 17 points in 28 minutes: about 37 an hour.
+  const crew = (n: number) => ({ m: 6, n, sessions: 6 })
+  const see = (p: number) => ({ five: { r: T + 300, p }, week: null, fresh: true })
+  let win = step(undefined, T, crew(2), see(9)).win!
+  for (const [t, n, p] of [[7, 2, 13], [14, 2, 18], [21, 1, 22], [28, 1, 26]] as const) win = step(win, T + t, crew(n), see(p)).win!
+  const at = (n: number) => known(judge({ ...win, n, goal: 92 }, undefined, undefined, T + 28, n, SET))
+  const rate = (n: number) => (at(n).end - at(n).used) / at(n).left
+
+  test('no agent fits, and the forecast is over the limit', () => {
+    expect([at(1).can, at(1).end > 100]).toEqual([0, true])
+  })
+  test('an agent less does not halve the rate', () => {
+    expect(rate(1) / rate(2) > 0.75).toBe(true)
+  })
+  test('the rate is what was seen, half an hour into the window', () => {
+    // 17 points for 2.8 hours of talk and 0.82 of agents: 4.7 an hour each, seven at work
+    expect(Math.round(rate(1) * 10) / 10).toBe(32.9)
+  })
+})
