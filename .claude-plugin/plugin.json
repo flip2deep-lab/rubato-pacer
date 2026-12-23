@@ -2,7 +2,46 @@
   "name": "rubato",
   "version": "0.1.0",
   "description": "Experimental. Paces background agents so the five-hour usage limit is neither exhausted early nor left unused",
-  "author": { "name": "Rubato contributors" },
+  "author": {
+    "name": "Rubato contributors"
+  },
   "license": "MIT",
-  "types": "./types/index.d.ts"
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "target": {
+      "type": "number",
+      "title": "Goal, percent",
+      "description": "How much of the five-hour limit to have used at its reset",
+      "default": 92,
+      "min": 50,
+      "max": 99
+    },
+    "agents": {
+      "type": "number",
+      "title": "Most agents at once",
+      "description": "Never advise or start more than this, in all sessions together",
+      "default": 5,
+      "min": 0,
+      "max": 64
+    },
+    "week": {
+      "type": "number",
+      "title": "Weekly stop, percent",
+      "description": "Start no new agents once the weekly limit is this full",
+      "default": 98,
+      "min": 50,
+      "max": 100
+    },
+    "language": {
+      "type": "string",
+      "title": "Language",
+      "description": "Of what Rubato says to you",
+      "default": "en",
+      "options": [
+        "en",
+        "ru",
+        "zh"
+      ]
+    }
+  }
 }

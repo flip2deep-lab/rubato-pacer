@@ -50,7 +50,7 @@ export function step(old: Win | undefined, now: number, crew: Crew, seen: Seen, 
     win = {
       r: five.r, from: now, p0: five.p, t: now, p: five.p, at: now, m: 0, n: 0, H: 0, A: 0, Ha: 0, Aa: 0,
       seg: [now, five.p, 0, 0], s: ZERO, alone: [0, 0], goal: -1,
-      full: 0, hour: null, w: week, ws: 0, top: 0, ss: 0,
+      full: 0, hour: null, w: week, ws: 0, top: 0, ss: 0, did: [0, 0, 0],
     }
   }
   win = { ...win, ...crewOf(win, crew) }
@@ -111,7 +111,7 @@ export function rowOf({ win, early }: { win: Win; early: boolean }, mode: Mode):
   return [
     win.r, win.p, win.w?.p ?? 0, win.ws, MODES.indexOf(mode),
     win.full === 0 ? 0 : Math.round(win.r - win.full), r2(win.H), r2(win.A), win.top, win.ss, marks,
-    r2(win.goal < 0 ? TARGET : win.goal), r2(off), r2(f), win.p0,
+    r2(win.goal < 0 ? TARGET : win.goal), r2(off), r2(f), win.p0, ...win.did,
   ]
 }
 

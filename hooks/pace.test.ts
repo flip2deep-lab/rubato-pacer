@@ -79,7 +79,7 @@ describe('how many agents fit', () => {
 
 /** a window that closed `ago` minutes ago: used, weekly points spent, goal, error, expected spending */
 const row = (ago: number, used: number, spent: number, aim = 92, err = 0, f = 0, marks = 0): Row =>
-  [T - ago, used, 40, spent, 0, 0, 5, 20, 5, 1, marks, aim, err, f, 0]
+  [T - ago, used, 40, spent, 0, 0, 5, 20, 5, 1, marks, aim, err, f, 0, 0, 0, 0]
 
 describe('the goal of a window', () => {
   const day = 1440

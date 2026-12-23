@@ -1,37 +1,64 @@
 import { EARLY, QUIET } from './shape'
 import type { Hist, Mode, Win } from './shape'
+import type { Verdict } from './judge'
+import type { Words } from './words'
 
 const pct = (x: number) => `${Math.round(x)}%`
-export function span(min: number): string {
+export function span(min: number, w: Words): string {
   const all = Math.max(0, Math.round(min))
-  return all < 60 ? `${all} min` : `${Math.floor(all / 60)} h ${String(all % 60).padStart(2, '0')} min`
+  return all < 60 ? `${all} ${w.min}` : `${Math.floor(all / 60)} ${w.h} ${String(all % 60).padStart(2, '0')} ${w.min}`
 }
 
 export type View = {
   now: number
   mode: Mode
+  until: number // paused up to this minute, or 0
   win: Win | undefined
   hist: Hist | undefined
+  verdict: Verdict
   mine: number
   total: number
   sessions: number
+  waiting: { what: string; t: number }[]
 }
 
-export function status(v: View): string {
-  const lines = [`Rubato: ${v.mode}${v.mode === 'log' ? ' (records only)' : ''}`]
-  if (v.win === undefined || v.now >= v.win.r) lines.push('No usage reading for the current five-hour window yet.')
+export function status(v: View, w: Words): string {
+  const note = v.mode === 'log' ? w.records : v.until > v.now ? w.paused(span(v.until - v.now, w)) : ''
+  const lines = [`Rubato: ${v.mode}${note === '' ? '' : ` (${note})`}`]
+  const x = v.verdict
+  if (v.win === undefined || v.now >= v.win.r) lines.push(w.nothing)
   else {
-    lines.push(`Five-hour window: ${pct(v.win.p)} used, resets in ${span(v.win.r - v.now)}`)
-    if (v.win.w !== null) lines.push(`Week: ${pct(v.win.w.p)} used`)
+    lines.push(w.used(pct(v.win.p), span(v.win.r - v.now, w)))
+    if (v.win.w !== null) lines.push(w.week(pct(v.win.w.p)))
+    if (!x.know) lines.push(x.why === 'old' ? w.old : w.learning)
+    else {
+      if (x.goal > 0) lines.push(x.end > 100 ? w.full(span(x.full * 60, w)) : w.end(pct(x.end), String(Math.round(x.sure)), pct(x.goal)))
+      if (x.by === 'week') lines.push(x.goal > 0 ? w.low : w.spent)
+      if (x.by === 'talk') lines.push(w.talk)
+    }
   }
-  lines.push(`Agents running: ${v.mine} here, ${v.total} in ${v.sessions} session${v.sessions === 1 ? '' : 's'} seen`)
+  lines.push(w.agents(v.mine, v.total, v.sessions))
+  if (x.know) lines.push(w.fit(x.can))
+  if (v.waiting.length > 0) {
+    lines.push(w.waits(v.waiting.length))
+    lines.push(...v.waiting.map((q, i) => `  ${i + 1}. ${q.what} (${w.since(span(v.now - q.t, w))})`))
+  }
   const rows = v.hist?.rows ?? []
+  const last = rows.slice(-8)
   if (rows.length > 0) {
-    lines.push(`Windows recorded: ${rows.length}. Used at the reset, latest last:`)
-    lines.push(
-      rows.slice(-8).map(x => pct(x[1]) + (x[5] > 0 ? ` (idle ${span(x[5])})` : '') + (x[10] & (EARLY | QUIET) ? '*' : '')).join(', '),
-    )
-    if (rows.slice(-8).some(x => x[10] & (EARLY | QUIET))) lines.push('* closed early, or nobody worked in its last hour')
+    lines.push(w.rows(rows.length))
+    lines.push(last.map(r => pct(r[1]) + (r[5] > 0 ? ` (${w.idle(span(r[5], w))})` : '') + (r[10] & (EARLY | QUIET) ? '*' : '')).join(', '))
+    if (last.some(r => r[10] & (EARLY | QUIET))) lines.push(w.star)
   }
+  const told = rows.filter(r => r[13] >= 1)
+  if (told.length > 0) lines.push(w.error((told.reduce((s, r) => s + Math.abs(r[12]), 0) / told.length).toFixed(1), told.length))
+  if (v.mode === 'auto' && v.win !== undefined) lines.push(w.own(v.win.did[2]))
   return lines.join('\n')
+}
+
+/** The one line under the prompt; none while there is nothing to say. */
+export function line(x: Verdict, n: number, waiting: number, w: Words): string | undefined {
+  if (!x.know) return undefined
+  const end = x.end > 100 ? '>100%' : `${pct(x.end)} ± ${Math.round(x.sure)}`
+  return w.line(pct(x.used), end, n, x.can) + (waiting > 0 ? `; ${w.waits(waiting)}` : '')
 }
