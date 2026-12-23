@@ -18,6 +18,7 @@ export type View = {
   verdict: Verdict
   mine: number
   total: number
+  top: number // the ceiling
   sessions: number
   waiting: { what: string; t: number }[]
 }
@@ -39,6 +40,7 @@ export function status(v: View, w: Words): string {
   }
   lines.push(w.agents(v.mine, v.total, v.sessions))
   if (x.know && v.mode !== 'log') lines.push(w.fit(x.can))
+  if (!x.know && v.mode === 'auto' && v.until <= v.now) lines.push(w.top(v.top))
   if (v.waiting.length > 0) {
     lines.push(w.waits(v.waiting.length))
     lines.push(...v.waiting.map((q, i) => `  ${i + 1}. ${q.what} (${w.since(span(v.now - q.t, w))})`))

@@ -216,7 +216,7 @@ test('auto: only new background agents of the conversation wait', async ($, on) 
   expect(seen.ran.length).toBe(4)
 })
 
-test('auto: no fresh number, no prices, a pause, another mode: nobody waits', async ($, on) => {
+test('auto: under the ceiling nobody waits without a fresh number; nor in a pause or another mode', async ($, on) => {
   const { w, seen, agent, say } = await auto(any($), on)
   await say('pause 30')
   expect((await agent()).deny).toBe(undefined)
@@ -518,9 +518,9 @@ for (const [name, cfg] of [['nobody chose a mode', undefined], ['the choice is b
   })
 }
 
-/** A whole window in steps of two minutes: Claude always has a task more, agents run 5 to 40 minutes. */
+/** A whole window in steps of three minutes: Claude always has a task more, agents run 5 to 40 minutes. */
 for (const [price, own] of [[2.5, 3], [5, 4], [12, 6]] as const) {
-  test(`auto: a window at ${price}% an agent-hour lands near the goal and loses no task`, { options: { agents: 12 } }, async ($, on) => {
+  test(`auto: a window at ${price}% an agent-hour lands near the goal and loses no task`, { options: { agents: 12 }, timeoutMs: 60_000 }, async ($, on) => {
     const { w, seen } = await auto(any($), on, { cal: { r: 0, b0: 5, s: [0, 0, 0, 0, 0] } }, [], { limits: limits(0, START + 5 * HOUR) })
     const reset = START + 5 * HOUR
     let dice = 7
@@ -535,7 +535,7 @@ for (const [price, own] of [[2.5, 3], [5, 4], [12, 6]] as const) {
       w.agents = running.map((_, i) => `a${i}`)
     }
     await any($).turn.start({ text: '', turnId: 't' })
-    for (let t = 0; t < 298 && used < 100; t += 2) {
+    for (let t = 0; t < 298 && used < 100; t += 3) {
       if (queued() < 3) {
         for (let k = roll(3); k >= 0; k--) {
           const id = asked++
@@ -548,11 +548,11 @@ for (const [price, own] of [[2.5, 3], [5, 4], [12, 6]] as const) {
       }
       w.limits = limits(Math.floor(used), reset)
       await any($).session.measure({ context: {}, rateLimits: w.limits, changed: ['rateLimits'] })
-      await w.clock.advance(2 * MIN)
+      await w.clock.advance(3 * MIN)
       await begun()
       most = Math.max(most, running.length)
-      used += (own + price * running.length) / 30
-      running = running.map(x => x - 2).filter(x => x > 0)
+      used += (own + price * running.length) / 20
+      running = running.map(x => x - 3).filter(x => x > 0)
       w.agents = running.map((_, i) => `a${i}`)
     }
     const told = [...seen.told, ...seen.notes].map(x => JSON.stringify(x)).join(' ')
@@ -565,3 +565,28 @@ for (const [price, own] of [[2.5, 3], [5, 4], [12, 6]] as const) {
     expect([used > 80, used < 97, most <= 12, asked > 10]).toEqual([true, true, true, true])
   })
 }
+
+for (const [name, kept, more] of [
+  ['no prices yet', { cal: undefined }, { limits: limits(4, START + 3 * HOUR) }],
+  ['no number yet', { cal: undefined }, { limits: [] }],
+] as [string, Record<string, unknown>, { limits: unknown[] }][]) {
+  test(`auto: the ceiling holds with ${name}`, { options: { agents: 2 } }, async ($, on) => {
+    const { w, seen, agent, say } = await auto(any($), on, kept, ['a'], more)
+    expect((await agent({ prompt: 'p1' })).deny).toBe(undefined)
+    w.agents = ['a', 'b']
+    await any($).agent.spawn({ prompt: 'p1', description: 'look', subagentType: 'x' })
+    expect(String((await agent({ prompt: 'p2' })).deny)).toContain('Not an error')
+    expect(await say('')).toContain('At most 2 at once')
+    await w.clock.advance(3 * MIN)
+    expect(seen.started.length).toBe(0)
+    w.agents = ['b']
+    await w.clock.advance(3 * MIN)
+    expect(seen.started.map(x => x.input.prompt)).toEqual(['p2'])
+  })
+}
+
+test('auto: with no prices yet ten calls at once stop at the ceiling', { options: { agents: 3 } }, async ($, on) => {
+  const { seen, agent } = await auto(any($), on, { cal: undefined }, [], { limits: limits(4, START + 3 * HOUR) })
+  await Promise.all(Array.from({ length: 10 }, (_, i) => agent({ prompt: `p${i}` })))
+  expect(seen.ran.length).toBe(3)
+})

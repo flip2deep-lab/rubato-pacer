@@ -241,7 +241,8 @@ function poke($: EngineInterface): void {
 const paused = (how: Cfg, now: number) => (how.until ?? 0) > now
 const free = (how: Cfg, now: number) => off || how.mode !== 'auto' || paused(how, now)
 
-/** Takes a place for one more agent: true when it may start. Any doubt lets it start. */
+/** Takes a place for one more agent: true when it may start. The ceiling is the person's own word and needs no
+ * numbers; what fits the limit counts once it is known. */
 function admit($: EngineInterface, now: number): Promise<boolean> {
   // One after another: ten calls in one message would all lose the race for a place, and all start.
   const one = gate.then(() => place($, now))
@@ -252,8 +253,6 @@ async function place($: EngineInterface, now: number): Promise<boolean> {
   const own = await mine($)
   const { n } = await crew($, now, own)
   const v = await verdict($, now, n)
-  // Nothing to go by: a new call passes, the queue still keeps under the ceiling.
-  if (!v.know && held.length === 0) return true
   const room = Math.min(v.know ? v.can - n : Infinity, set.agents - n - own.still) - starting
   const { id } = await read($, me)
   let full = false
@@ -565,7 +564,7 @@ export const register: Register = (on, options) => {
     return {
       text: status({
         now, mode: how.mode, until: how.until ?? 0, win: await load($, 'win', isWin), hist: await load($, 'hist', isHist),
-        verdict: await verdict($, now, all.n), mine: own.n, total: all.n, sessions: all.sessions, waiting: held,
+        verdict: await verdict($, now, all.n), mine: own.n, total: all.n, top: set.agents, sessions: all.sessions, waiting: held,
       }, w),
     }
   })
