@@ -600,14 +600,17 @@ test('auto: a spent week holds the queue between two five-hour windows too', { o
   expect(String((await agent({ prompt: 'p2' })).deny)).toContain('Not an error')
 })
 
-test('auto: a spent week that is only recorded holds too, until its reset', { options: { agents: 3 } }, async ($, on) => {
-  const hist = { rows: [], weeks: [], resets: [[START / MIN + 90, 99]] }
+test('auto: a spent week told once holds until its reset; one that is only recorded, maybe of another account, does not', { options: { agents: 3 } }, async ($, on) => {
+  const hist = { rows: [], weeks: [], resets: [[START / MIN + 9000, 99]] }
   const { w, seen, agent } = await auto(any($), on, { hist }, [], { limits: [] })
-  expect(String((await agent({ prompt: 'p1' })).deny)).toContain('Not an error')
+  expect((await agent({ prompt: 'p1' })).deny).toBe(undefined)
+  w.limits = [{ kind: 'seven_day', percentUsed: 99, resetsAt: iso(START + 90 * MIN) }]
+  expect(String((await agent({ prompt: 'p2' })).deny)).toContain('Not an error')
+  w.limits = []
   await w.clock.advance(50 * MIN)
   expect(seen.started.length).toBe(0)
   await w.clock.advance(50 * MIN)
-  expect((await agent({ prompt: 'p2' })).deny).toBe(undefined)
+  expect((await agent({ prompt: 'p3' })).deny).toBe(undefined)
 })
 
 test('auto: agents that wait themselves count under the ceiling', { options: { agents: 2 } }, async ($, on) => {

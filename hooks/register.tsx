@@ -58,6 +58,8 @@ let woke = 0
 let asked = -1
 let gate: Promise<unknown> = Promise.resolve()
 let warned = 0
+/** The last weekly number this session was told. */
+let weekly: ReturnType<typeof reading> = null
 // how the computer keeps up
 let ran: Ran[] = []
 /** By task id. */
@@ -242,12 +244,10 @@ const paused = (how: Cfg, now: number) => (how.until ?? 0) > now
 const free = (how: Cfg, now: number) => off || how.mode !== 'auto' || paused(how, now)
 
 /** Whether the weekly stop is reached. Asked of the engine, not of `win`: between two five-hour windows there is
- * none, and the week goes on. A session that was told nothing yet goes by what is recorded. */
+ * none, and the week goes on. What is recorded does not count: it may be another account's. */
 async function weekFull($: EngineInterface, now: number): Promise<boolean> {
-  const week = reading((await $.session.usage()).rateLimits, 'seven_day', now)
-  if (week !== null) return week.p >= set.week
-  const last = (await load($, 'hist', isHist))?.resets.at(-1)
-  return last !== undefined && now < last[0] && last[1] >= set.week
+  weekly = reading((await $.session.usage()).rateLimits, 'seven_day', now) ?? weekly
+  return weekly !== null && now < weekly.r && weekly.p >= set.week
 }
 
 /** Takes a place for one more agent: true when it may start. The ceiling and the weekly stop are the person's own
