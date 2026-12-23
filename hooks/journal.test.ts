@@ -135,16 +135,26 @@ describe('the row of a window', () => {
     expect(rowOf({ win: { ...quiet, H: 3.5, busy: T + 280, at: T + 100 }, early: false }, 'log')[10]).toBe(STALE)
   })
   test('weekly points spent', () => {
-    const a = step(undefined, T, NONE, see(at(1), true, { r: T + 5000, p: 30 })).win!
-    const b = step(a, T + 100, NONE, see(at(50), true, { r: T + 5000, p: 36 })).win!
+    const a = step(undefined, T, NONE, see(at(1), true, { r: T + 150, p: 30 })).win!
+    const b = step(a, T + 100, NONE, see(at(50), true, { r: T + 150, p: 36 })).win!
     expect(rowOf({ win: b, early: false }, 'log').slice(2, 4)).toEqual([36, 6])
-    const c = step(b, T + 200, NONE, see(at(60), true, { r: T + 5000 + WEEK, p: 2 })).win!
+    const c = step(b, T + 200, NONE, see(at(60), true, { r: T + 150 + WEEK, p: 2 })).win!
     expect(rowOf({ win: c, early: false }, 'log').slice(2, 4)).toEqual([2, 8])
   })
   test('the goal is found again when another week begins', () => {
-    const a = { ...step(undefined, T, NONE, see(at(1), true, { r: T + 5000, p: 30 })).win!, goal: 50 }
-    expect(step(a, T + 5, NONE, see(at(2), true, { r: T + 5000, p: 31 })).win!.goal).toBe(50)
-    expect(step(a, T + 5, NONE, see(at(2), true, { r: T + 5000 + WEEK, p: 0 })).win!.goal).toBe(-1)
+    const a = { ...step(undefined, T, NONE, see(at(1), true, { r: T + 150, p: 30 })).win!, goal: 50 }
+    expect(step(a, T + 5, NONE, see(at(2), true, { r: T + 150, p: 31 })).win!.goal).toBe(50)
+    expect(step(a, T + 160, NONE, see(at(2), true, { r: T + 150 + WEEK, p: 0 })).win!.goal).toBe(-1)
+  })
+  test('another week while this one still runs is another account: its numbers are not taken in', () => {
+    const a = step(undefined, T, NONE, see(at(50), true, { r: T + 5000, p: 30 })).win!
+    const other = { r: T + 7000, p: 99 }
+    const [slept, only] = [step(a, T + 5, NONE, { ...see(at(97), true, other), moved: false }), step(a, T + 5, NONE, see(null, true, other))]
+    for (const x of [slept, only]) {
+      expect([x.win!.p, x.win!.w!.p, x.ended]).toEqual([50, 30, undefined])
+    }
+    const told = step(a, T + 5, NONE, see(at(97), true, other))
+    expect([told.ended!.early, told.win!.p, told.win!.w!.p]).toEqual([true, 97, 99])
   })
 })
 

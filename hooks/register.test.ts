@@ -618,3 +618,61 @@ test('auto: agents that wait themselves count under the ceiling', { options: { a
   w.still = ['b']
   expect(String((await agent()).deny)).toContain('Not an error')
 })
+
+// Two accounts on one computer share the storage. A: a window at 97 %, a week at 99 %. B is this session.
+const one = (kind: string, p: number, ms: number) => ({ kind, percentUsed: p, resetsAt: iso(ms) })
+const windowOf = (week: { r: number; p: number } | null) => ({
+  r: START / MIN + 240, from: START / MIN - 60, p0: 50, t: START / MIN, p: 97, at: START / MIN, m: 0, n: 0, H: 0, A: 0, Ha: 0, Aa: 0,
+  seg: [START / MIN - 60, 50, 0, 0], s: [0, 0, 0, 0, 0], alone: [0, 0], goal: -1, full: 0, hour: null,
+  w: week, ws: 0, top: 0, ss: 0, did: [0, 0, 0, 0], busy: 0, mode: 2, cap: 0,
+})
+const OWN_WEEK = one('seven_day', 30, START + 100 * HOUR)
+for (const [name, own] of [
+  ['a window and a week', [one('five_hour', 10, START + 3 * HOUR), OWN_WEEK]],
+  ['a window with the same reset', [one('five_hour', 10, START + 4 * HOUR), OWN_WEEK]],
+  ['a week only', [OWN_WEEK]],
+  ['no limits', []],
+] as const) {
+  for (const at of [START / MIN + 9000, START / MIN + 3000, null]) {
+    // Nothing tells two accounts apart where neither has a week, or where one has none and both windows end together.
+    if (at === null && (own.length === 0 || name.includes('same'))) continue
+    test(`auto: another account's window (week ${at === null ? 'none' : at - START / MIN}) holds nobody: ${name}`, { options: { agents: 3 } }, async ($, on) => {
+      const { w, seen, agent, say } = await auto(any($), on, { win: windowOf(at === null ? null : { r: at, p: 99 }) }, [], { limits: [...own] })
+      await any($).turn.start({ text: '', turnId: 't1' })
+      expect((await agent({ prompt: 'p1' })).deny).toBe(undefined)
+      await any($).session.measure({ context: {}, rateLimits: w.limits, changed: ['rateLimits'] })
+      await w.clock.advance(3 * MIN)
+      expect((await agent({ prompt: 'p2' })).deny).toBe(undefined)
+      expect(await say('')).not.toContain('97%')
+      expect(w.turns).toBe(0)
+      expect(seen.toasts.length).toBe(0)
+    })
+  }
+}
+
+test("auto: the same account's window told by another session still holds", { options: { agents: 3 } }, async ($, on) => {
+  const { agent } = await auto(any($), on, { win: windowOf({ r: START / MIN + 6000, p: 30 }) }, ['a'], { limits: [OWN_WEEK] })
+  expect(String((await agent()).deny)).toContain('Not an error')
+})
+
+for (const [name, next] of [['a window only', [one('five_hour', 10, START + 3 * HOUR)]], ['no limits', []]] as const) {
+  test(`auto: after a change of account the old week holds nobody: ${name}`, { options: { agents: 3 } }, async ($, on) => {
+    const { w, seen, agent } = await auto(any($), on, {}, [], { limits: [one('seven_day', 99, START + 90 * HOUR)] })
+    expect(String((await agent({ prompt: 'p1' })).deny)).toContain('Not an error')
+    w.limits = [...next]
+    await any($).session.measure({ context: {}, rateLimits: w.limits, changed: ['rateLimits'] })
+    await w.clock.advance(3 * MIN)
+    expect(seen.started.length).toBe(1)
+    expect((await agent({ prompt: 'p2' })).deny).toBe(undefined)
+  })
+}
+
+test('auto: a spent week heard before the first agent holds, and /rubato says so between windows', { options: { agents: 3 } }, async ($, on) => {
+  const { w, agent, say } = await auto(any($), on, {}, [], { limits: [] })
+  w.limits = [one('seven_day', 99, START + 90 * HOUR)]
+  await any($).session.measure({ context: {}, rateLimits: w.limits, changed: ['rateLimits'] })
+  w.limits = []
+  await w.clock.advance(2_000)
+  expect(String((await agent()).deny)).toContain('Not an error')
+  expect(await say('')).toContain('The weekly limit is nearly used up')
+})

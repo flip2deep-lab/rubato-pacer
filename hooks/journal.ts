@@ -19,6 +19,11 @@ export function reading(limits: readonly Limit[], kind: string, now: number): Re
   return one !== undefined && num(one.percentUsed) && num(r) && r > now ? { r: Math.round(r), p: one.percentUsed } : null
 }
 
+/** Whether a recorded window is of the account this session was told the week of. Sessions share the storage, and
+ * their accounts may differ; without the same week it is not known, and nobody is held by it. */
+export const ours = (win: Win, week: Reading | null, now: number): boolean =>
+  win.w === null ? week === null : now >= win.w.r || (week !== null && Math.abs(win.w.r - week.r) <= SAME)
+
 /** Counts the hours since the last look, by who was at work then. */
 export function advance(win: Win, now: number): Win {
   const end = Math.min(now, win.r)
@@ -40,11 +45,13 @@ export function step(old: Win | undefined, now: number, crew: Crew, seen: Seen, 
   let ended: { win: Win; early: boolean } | undefined
   let win = old === undefined ? undefined : advance(old, now)
   if (win !== undefined) {
-    const other = five !== null && Math.abs(five.r - win.r) > SAME
+    // Another week while this one still runs is another account's: so is the window it came with.
+    const strange = week !== null && (win.w === null ? five === null : now < win.w.r - SAME && Math.abs(week.r - win.w.r) > SAME)
+    const other = strange || (five !== null && Math.abs(five.r - win.r) > SAME)
     const fell = five !== null && !other && five.p < win.p - DROP
     if (now >= win.r) ended = { win, early: false }
-    else if (moved && (other || fell)) ended = { win, early: true }
-    else if (other) return { win: { ...win, ...crewOf(win, crew) } } // an old number from a session that slept
+    else if (moved && five !== null && (other || fell)) ended = { win, early: true }
+    else if (other) return { win: { ...win, ...crewOf(win, crew) } } // an old number from a session that slept, or not this account
     if (ended) win = undefined
   }
   if (win === undefined) {

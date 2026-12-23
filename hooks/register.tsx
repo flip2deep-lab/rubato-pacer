@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Held, Me } from '../types'
 import { bars, columns } from './chart'
-import { reading, record, recordWeek, rowOf, step } from './journal'
+import { ours, reading, record, recordWeek, rowOf, step } from './journal'
 import type { Crew } from './journal'
 import { advise, judge } from './judge'
 import type { Advice, Verdict } from './judge'
@@ -12,7 +12,7 @@ import { SPAN, against, ended, isLoad, kindOf, note, strained, stuck, sum, teach
 import type { Away, Ran } from './load'
 import { QUEUED, TWIN, PATIENCE, almost, bare, dropped, failed, give, isPlaces, plain, take, tooLong } from './queue'
 import { HEARTBEAT, MIXED, MODES, SILENT, TARGET, isBeat, isCal, isHist, isWin } from './shape'
-import type { Limit, Mode, Settings } from './shape'
+import type { Limit, Mode, Settings, Win } from './shape'
 import { load, swap } from './store'
 import { line, span, status } from './text'
 import { words } from './words'
@@ -111,8 +111,15 @@ async function crew($: EngineInterface, now: number, own: { m: number; n: number
   return all
 }
 
+/** The window of the five hours, if it is this account's. */
+async function known($: EngineInterface, now: number): Promise<Win | undefined> {
+  const win = await load($, 'win', isWin)
+  await weekFull($, now)
+  return win !== undefined && ours(win, weekly, now) ? win : undefined
+}
+
 async function verdict($: EngineInterface, now: number, n: number): Promise<Verdict> {
-  return judge(await load($, 'win', isWin), await load($, 'cal', isCal), await load($, 'hist', isHist), now, n, set)
+  return judge(await known($, now), await load($, 'cal', isCal), await load($, 'hist', isHist), now, n, set)
 }
 
 const plus = (a: typeof did, b: typeof did, by: number) => a.map((x, i) => x + by * b[i]!) as typeof did
@@ -165,7 +172,8 @@ async function look($: EngineInterface, limits: readonly Limit[], fresh: boolean
         : (await $.store.set('win', win, { ifVersion: kept.version })).isSet
     if (!done) continue
     if (win !== undefined) did = plus(did, mark, -1)
-    if (how.mode === 'auto' && !paused(how, now) && win !== undefined && win.p >= ALMOST && win.p < 100 && warned !== win.r && (await read($, me)).busy) {
+    await weekFull($, now)
+    if (how.mode === 'auto' && !paused(how, now) && win !== undefined && ours(win, weekly, now) && win.p >= ALMOST && win.p < 100 && warned !== win.r && (await read($, me)).busy) {
       warned = win.r
       void $.prompt.submit({ text: almost(win.p, win.r - now), wait: false }).catch(() => undefined)
     }
@@ -246,7 +254,9 @@ const free = (how: Cfg, now: number) => off || how.mode !== 'auto' || paused(how
 /** Whether the weekly stop is reached. Asked of the engine, not of `win`: between two five-hour windows there is
  * none, and the week goes on. What is recorded does not count: it may be another account's. */
 async function weekFull($: EngineInterface, now: number): Promise<boolean> {
-  weekly = reading((await $.session.usage()).rateLimits, 'seven_day', now) ?? weekly
+  const limits = (await $.session.usage()).rateLimits
+  // Limits without a week are an account that has none; no limits at all may only be a gap between two answers.
+  if (limits.length > 0) weekly = reading(limits, 'seven_day', now)
   return weekly !== null && now < weekly.r && weekly.p >= set.week
 }
 
@@ -442,6 +452,7 @@ export const register: Register = (on, options) => {
     const now = await minutes($)
     if (e.changed.includes('rateLimits') || now - seen >= 1) {
       seen = now
+      if (e.changed.includes('rateLimits')) weekly = reading(e.rateLimits, 'seven_day', now)
       const told = JSON.stringify(e.rateLimits)
       const moved = e.changed.includes('rateLimits') && had !== undefined && had !== told
       had = told
@@ -573,7 +584,7 @@ export const register: Register = (on, options) => {
     const how = await settings($)
     return {
       text: status({
-        now, mode: how.mode, until: how.until ?? 0, win: await load($, 'win', isWin), hist: await load($, 'hist', isHist),
+        now, mode: how.mode, until: how.until ?? 0, win: await known($, now), spent: await weekFull($, now), hist: await load($, 'hist', isHist),
         verdict: await verdict($, now, all.n), mine: own.n, total: all.n, top: set.agents, sessions: all.sessions, waiting: held,
       }, w),
     }

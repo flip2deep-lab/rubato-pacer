@@ -14,6 +14,7 @@ export type View = {
   mode: Mode
   until: number // paused up to this minute, or 0
   win: Win | undefined
+  spent: boolean // the weekly stop is reached
   hist: Hist | undefined
   verdict: Verdict
   mine: number
@@ -27,8 +28,10 @@ export function status(v: View, w: Words): string {
   const note = v.mode === 'log' ? w.records : v.until > v.now ? w.paused(span(v.until - v.now, w)) : ''
   const lines = [`Rubato: ${v.mode}${note === '' ? '' : ` (${note})`}`]
   const x = v.verdict
-  if (v.win === undefined || v.now >= v.win.r) lines.push(w.nothing)
-  else {
+  if (v.win === undefined || v.now >= v.win.r) {
+    lines.push(w.nothing)
+    if (v.spent && v.mode === 'auto') lines.push(w.spent)
+  } else {
     lines.push(w.used(pct(v.win.p), span(v.win.r - v.now, w)))
     if (v.win.w !== null) lines.push(w.week(pct(v.win.w.p)))
     if (!x.know) lines.push(x.why === 'old' ? w.old : w.learning)
