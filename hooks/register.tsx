@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Me } from '../types'
+import { bars, columns } from './chart'
 import { reading, record, recordWeek, rowOf, step } from './journal'
 import type { Crew } from './journal'
 import { goal, learn, plain } from './pace'
@@ -114,7 +115,10 @@ function poke($: EngineInterface): void {
   })
 }
 
-const HELP = 'Usage: /rubato [log | forget]'
+const EMPTY = 'No window has ended yet: the chart begins with the next reset.'
+const NOTE = 'It shows what was left, not whether Rubato was the reason.'
+const PANE = 'rubato-chart'
+const HELP = 'Usage: /rubato [log | chart | forget]'
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
@@ -181,6 +185,12 @@ export const register: Register = on => {
       await $.store.set('cfg', { mode: 'log' })
       return { text: 'Rubato records only: no advice, nothing held.' }
     }
+    if (word === 'chart') {
+      const { isPlaced } = await $.ui.open({ id: PANE, title: 'Rubato: what was left' })
+      if (isPlaced) return { text: 'Rubato opened the chart.' }
+      const lines = bars(await load($, 'hist', isHist), 60)
+      return { text: lines.length === 0 ? EMPTY : ['Left at each five-hour reset:', ...lines].join('\n') }
+    }
     if (word !== '') return { text: HELP }
     await queue($)
     const now = await minutes($)
@@ -192,5 +202,28 @@ export const register: Register = on => {
         mine: own.n, total: all.n, sessions: all.sessions,
       }),
     }
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const { Box, Text } = $.ui.resolve(e)
+    const hist = await load($, 'hist', isHist)
+    if (hist === undefined || hist.rows.length === 0) return <Text dimColor>{EMPTY}</Text>
+    if (e.surface === 'terminal') {
+      return (
+        <Box flexDirection="column">
+          <Text>Left at each five-hour reset (goal: 5 to 10%)</Text>
+          {bars(hist, Math.max(20, e.props.bodyColumns)).map(x => <Text>{x}</Text>)}
+          <Text dimColor>{NOTE}</Text>
+        </Box>
+      )
+    }
+    const { Svg } = $.ui.resolve(e)
+    return (
+      <Box flexDirection="column" gap={1}>
+        <Svg source={columns(hist, await minutes($))} alt={bars(hist, 60).join('; ')} isInteractive />
+        <Text dimColor>Solid: Rubato steered. Pale: it only watched or advised. Outlined: nobody was at work. Red dot: the limit ran out early.</Text>
+        <Text dimColor>{NOTE}</Text>
+      </Box>
+    )
   })
 }
