@@ -676,3 +676,12 @@ test('auto: a spent week heard before the first agent holds, and /rubato says so
   expect(String((await agent()).deny)).toContain('Not an error')
   expect(await say('')).toContain('The weekly limit is nearly used up')
 })
+
+for (const [name, day, holds] of [['its own account', 7, true], ['another account', 5, false]] as const) {
+  test(`auto: a session that slept over its weekly reset, and the next window of ${name}`, { options: { agents: 3 } }, async ($, on) => {
+    const slept = START - 30 * MIN
+    const win = windowOf({ r: slept / MIN + day * 1440, p: 2 })
+    const { agent } = await auto(any($), on, { win }, ['a'], { limits: [one('five_hour', 40, slept), one('seven_day', 99, slept)] })
+    expect(String((await agent()).deny).includes('Not an error')).toBe(holds)
+  })
+}

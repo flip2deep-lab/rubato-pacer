@@ -21,8 +21,14 @@ export function reading(limits: readonly Limit[], kind: string, now: number): Re
 
 /** Whether a recorded window is of the account this session was told the week of. Sessions share the storage, and
  * their accounts may differ; without the same week it is not known, and nobody is held by it. */
-export const ours = (win: Win, week: Reading | null, now: number): boolean =>
-  win.w === null ? week === null : now >= win.w.r || (week !== null && Math.abs(win.w.r - week.r) <= SAME)
+export function ours(win: Win, week: Reading | null, now: number): boolean {
+  if (win.w === null) return week === null
+  if (now >= win.w.r) return true
+  if (week === null) return false
+  // A session that slept over its reset knows when the next one comes.
+  const next = week.r + WEEK * Math.max(0, Math.ceil((now - week.r) / WEEK))
+  return Math.abs(win.w.r - next) <= SAME
+}
 
 /** Counts the hours since the last look, by who was at work then. */
 export function advance(win: Win, now: number): Win {

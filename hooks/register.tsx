@@ -58,7 +58,7 @@ let woke = 0
 let asked = -1
 let gate: Promise<unknown> = Promise.resolve()
 let warned = 0
-/** The last weekly number this session was told. */
+/** The last weekly number this session was told, its reset maybe behind us. */
 let weekly: ReturnType<typeof reading> = null
 // how the computer keeps up
 let ran: Ran[] = []
@@ -256,7 +256,7 @@ const free = (how: Cfg, now: number) => off || how.mode !== 'auto' || paused(how
 async function weekFull($: EngineInterface, now: number): Promise<boolean> {
   const limits = (await $.session.usage()).rateLimits
   // Limits without a week are an account that has none; no limits at all may only be a gap between two answers.
-  if (limits.length > 0) weekly = reading(limits, 'seven_day', now)
+  if (limits.length > 0) weekly = reading(limits, 'seven_day', 0)
   return weekly !== null && now < weekly.r && weekly.p >= set.week
 }
 
@@ -452,7 +452,7 @@ export const register: Register = (on, options) => {
     const now = await minutes($)
     if (e.changed.includes('rateLimits') || now - seen >= 1) {
       seen = now
-      if (e.changed.includes('rateLimits')) weekly = reading(e.rateLimits, 'seven_day', now)
+      if (e.changed.includes('rateLimits')) weekly = reading(e.rateLimits, 'seven_day', 0)
       const told = JSON.stringify(e.rateLimits)
       const moved = e.changed.includes('rateLimits') && had !== undefined && had !== told
       had = told
