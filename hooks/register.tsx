@@ -225,10 +225,12 @@ async function hold($: EngineInterface, e: Record<string, unknown>): Promise<boo
   // Whoever came first goes first.
   if (held.length === 0 && (await admit($, now))) return false
   const what = String(e.description ?? '')
-  held.push({ what, t: now, input: bare(e) })
-  did[0] += 1
+  const one = { what, t: now, input: bare(e) }
   $.ui.toast(w.held(what))
   poke($)
+  // Last: if anything above failed, the agent starts, and must not wait here as well.
+  held.push(one)
+  did[0] += 1
   return true
 }
 
@@ -292,7 +294,10 @@ async function tell($: EngineInterface): Promise<void> {
     woke = now
     did[2] += 1
   }
-  void $.prompt.submit(busy ? { text, wait: false } : { text }).catch(() => undefined)
+  void $.prompt.submit(busy ? { text, wait: false } : { text }).catch(() => {
+    // Claude still waits for these agents: say it at the next look.
+    news = [text, ...news]
+  })
 }
 
 export const register: Register = (on, options) => {
