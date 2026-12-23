@@ -8,7 +8,7 @@ const w = words('en')
 
 const T = 30_000_000
 const row = (i: number, used: number, mode = 2, idle = 0, marks = 0): Row =>
-  [T + i * 300, used, 40, 12, mode, idle, 5, 20, 5, 3, marks, 92, 0, 0, 0, 0, 0, 0]
+  [T + i * 300, used, 40, 12, mode, idle, 5, 20, 5, 3, marks, 92, 0, 0, 0, 0, 0, 0, 0, 300, 2, 0]
 const hist: Hist = {
   rows: [row(0, 60, 0), row(1, 93), row(2, 100, 2, 45), row(3, 20, 2, 0, QUIET), row(4, 30, 1, 0, EARLY)],
   weeks: [], resets: [[T, 97], [T + 10_080, 64]],

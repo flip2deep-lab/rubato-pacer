@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Me } from '../types'
+import type { Held, Me } from '../types'
 import { bars, columns } from './chart'
 import { reading, record, recordWeek, rowOf, step } from './journal'
 import type { Crew } from './journal'
@@ -11,8 +11,7 @@ import { goal, learn, plain as firstPrice } from './pace'
 import { SPAN, against, ended, isLoad, kindOf, note, strained, stuck, sum, teach, worth } from './load'
 import type { Away, Ran } from './load'
 import { QUEUED, PATIENCE, almost, bare, dropped, failed, give, isPlaces, plain, take, tooLong } from './queue'
-import type { Held } from './queue'
-import { HEARTBEAT, MODES, SILENT, TARGET, isBeat, isCal, isHist, isWin } from './shape'
+import { HEARTBEAT, MIXED, MODES, SILENT, TARGET, isBeat, isCal, isHist, isWin } from './shape'
 import type { Limit, Mode, Settings } from './shape'
 import { load, swap } from './store'
 import { line, span, status } from './text'
@@ -20,6 +19,9 @@ import { words } from './words'
 import type { Words } from './words'
 
 const me = atom({ plugin: 'rubato', key: 'me' } as const, { id: '', busy: false } as Me, { shape: 'me-1' })
+/** The queue, for when the module is loaded anew: `held` is what it works with. */
+const queued = atom({ plugin: 'rubato', key: 'held' } as const, [] as Held[], { shape: 'held-1' })
+const keep = ($: EngineInterface) => update($, queued, () => [...held]).catch(() => undefined)
 const PANE = 'rubato-chart'
 /** Near the limit: time to save the work. */
 const ALMOST = 95
@@ -39,6 +41,7 @@ let w: Words = words('en')
 const flows = new Set<string>()
 let waiting = false
 let off = false
+let headless = false
 let sent = { t: 0, m: -1, n: -1 }
 let poked = false
 let tail: Promise<unknown> = Promise.resolve()
@@ -46,9 +49,12 @@ let tail: Promise<unknown> = Promise.resolve()
 let held: Held[] = []
 let pumping = false
 let ticking = false
-let did: [number, number, number] = [0, 0, 0]
+let did: [number, number, number, number] = [0, 0, 0, 0]
 let news: string[] = []
 let woke = 0
+/** The window in which Claude was asked, by a turn of its own, about what waited too long. */
+let asked = -1
+let gate: Promise<unknown> = Promise.resolve()
 let warned = 0
 // how the computer keeps up
 let ran: Ran[] = []
@@ -59,26 +65,31 @@ let worked: [number, number][] = []
 let noted = 0
 // manual
 let last: Advice = 'unknown'
+let since = 0
 let said: Advice = 'fine'
+let spoke = 0
 
 const minutes = async ($: EngineInterface) => (await $.clock.now()) / 60_000
 const settings = async ($: EngineInterface): Promise<Cfg> => (await load($, 'cfg', isCfg)) ?? { mode: 'manual' }
 
-async function mine($: EngineInterface): Promise<{ m: number; n: number }> {
+async function mine($: EngineInterface): Promise<{ m: number; n: number; still: number }> {
   const list = await $.agent.list()
   return {
     m: (await read($, me)).busy && !waiting ? 1 : 0,
     n: list.filter(x => x.status === 'running').length + flows.size,
+    // They spend nothing now, and will again: the ceiling counts them.
+    still: list.filter(x => x.status === 'pending' || x.status === 'waiting').length,
   }
 }
 
 /** Says this session is alive, and adds up the ones that are. */
 async function crew($: EngineInterface, now: number, own: { m: number; n: number }): Promise<Crew> {
-  const { id } = await read($, me)
+  let { id } = await read($, me)
+  if (id === '') id = (await update($, me, named)).id
   const active = own.m + own.n > 0
   if (own.m !== sent.m || own.n !== sent.n || (active && now - sent.t >= HEARTBEAT - 0.5)) {
-    sent = { t: now, ...own }
-    await $.store.set(`s:${id}`, { t: Math.round(now * 10) / 10, ...own })
+    sent = { t: now, m: own.m, n: own.n }
+    await $.store.set(`s:${id}`, { t: Math.round(now * 10) / 10, m: own.m, n: own.n })
   }
   const all = { m: own.m, n: own.n, sessions: 1 }
   for (const key of (await $.store.keys()).filter(isId)) {
@@ -98,11 +109,14 @@ async function verdict($: EngineInterface, now: number, n: number): Promise<Verd
   return judge(await load($, 'win', isWin), await load($, 'cal', isCal), await load($, 'hist', isHist), now, n, set)
 }
 
+const plus = (a: typeof did, b: typeof did, by: number) => a.map((x, i) => x + by * b[i]!) as typeof did
+const named = (x: Me): Me => (x.id === '' ? { ...x, id: Math.random().toString(36).slice(2, 10) } : x)
+
 /** One look: count hours, take the numbers in, close the window that ended. */
-async function look($: EngineInterface, limits: readonly Limit[], fresh: boolean): Promise<void> {
+async function look($: EngineInterface, limits: readonly Limit[], fresh: boolean, moved: boolean): Promise<void> {
   if (off) return
   const now = await minutes($)
-  const seen = { five: reading(limits, 'five_hour', now), week: reading(limits, 'seven_day', now), fresh }
+  const seen = { five: reading(limits, 'five_hour', now), week: reading(limits, 'seven_day', now), fresh, moved }
   const all = await crew($, now, await mine($))
   const how = await settings($)
   for (let i = 0; i < 3; i++) {
@@ -129,13 +143,22 @@ async function look($: EngineInterface, limits: readonly Limit[], fresh: boolean
       await swap($, 'hist', isHist, h => recordWeek(h, week))
     }
     const mark = did
-    if (win !== undefined) win = { ...win, did: [win.did[0] + mark[0], win.did[1] + mark[1], win.did[2] + mark[2]] }
+    if (win !== undefined) {
+      const mode = paused(how, now) ? MIXED : MODES.indexOf(how.mode)
+      const v = judge(win, await load($, 'cal', isCal), undefined, now, all.n, set)
+      const capped = v.know && v.can === set.agents && all.n >= set.agents && old?.r === win.r
+      win = {
+        ...win, mode: win.mode < 0 || win.mode === mode ? mode : MIXED,
+        cap: win.cap + (capped ? Math.min(SILENT, win.t - old.t) : 0),
+        did: plus(win.did, mark, 1),
+      }
+    }
     const done =
       win === undefined
         ? (await $.store.delete('win', { ifVersion: kept.version })).isDeleted
         : (await $.store.set('win', win, { ifVersion: kept.version })).isSet
     if (!done) continue
-    if (win !== undefined) did = [did[0] - mark[0], did[1] - mark[1], did[2] - mark[2]]
+    if (win !== undefined) did = plus(did, mark, -1)
     if (how.mode === 'auto' && !paused(how, now) && win !== undefined && win.p >= ALMOST && win.p < 100 && warned !== win.r && (await read($, me)).busy) {
       warned = win.r
       void $.prompt.submit({ text: almost(win.p, win.r - now), wait: false }).catch(() => undefined)
@@ -180,9 +203,11 @@ async function show($: EngineInterface, how: Cfg, now: number, n: number): Promi
   const v = await verdict($, now, n)
   $.ui.status(line(v, n, held.length, w))
   const kind = advise(v, n)
-  // Twice the same: a number between two values does not flicker.
-  if (how.mode === 'manual' && v.know && kind === last && kind !== said) {
+  if (kind !== last) since = now
+  // The same for a minute, and not again within a quarter of an hour: a number between two values does not flicker.
+  if (how.mode === 'manual' && v.know && now - since >= 1 && kind !== said && now - spoke >= 15) {
     said = kind
+    if (kind !== 'fine') spoke = now
     if (kind === 'more') $.ui.toast(w.more(v.can - n))
     if (kind === 'fewer') $.ui.toast(w.fewer(n - v.can))
   }
@@ -190,9 +215,9 @@ async function show($: EngineInterface, how: Cfg, now: number, n: number): Promi
 }
 
 /** Looks run one after another; a failed one is dropped, and the next starts clean. */
-function queue($: EngineInterface, limits?: readonly Limit[]): Promise<unknown> {
+function queue($: EngineInterface, limits?: readonly Limit[], moved = false): Promise<unknown> {
   tail = tail
-    .then(async () => look($, limits ?? (await $.session.usage()).rateLimits, limits !== undefined))
+    .then(async () => look($, limits ?? (await $.session.usage()).rateLimits, limits !== undefined, moved))
     .catch(() => undefined)
     .then(() => pump($))
     .catch(() => undefined)
@@ -213,33 +238,54 @@ const paused = (how: Cfg, now: number) => (how.until ?? 0) > now
 const free = (how: Cfg, now: number) => off || how.mode !== 'auto' || paused(how, now)
 
 /** Takes a place for one more agent: true when it may start. Any doubt lets it start. */
-async function admit($: EngineInterface, now: number): Promise<boolean> {
-  const { n } = await crew($, now, await mine($))
+function admit($: EngineInterface, now: number): Promise<boolean> {
+  // One after another: ten calls in one message would all lose the race for a place, and all start.
+  const one = gate.then(() => place($, now))
+  gate = one.catch(() => undefined)
+  return one
+}
+async function place($: EngineInterface, now: number): Promise<boolean> {
+  const own = await mine($)
+  const { n } = await crew($, now, own)
   const v = await verdict($, now, n)
-  if (!v.know) return true
+  // Nothing to go by: a new call passes, the queue still keeps under the ceiling.
+  if (!v.know && held.length === 0) return true
+  const room = Math.min(v.know ? v.can - n : Infinity, set.agents - n - own.still)
   const { id } = await read($, me)
   let full = false
   await swap($, 'slot', isPlaces, old => {
-    const next = take(old, id, now, v.can - n)
+    const next = take(old, id, now, room)
     full = next === undefined
     return next
   })
   return !full
 }
 
+/** The agent is counted from here on, so its place goes back. */
+async function seat($: EngineInterface): Promise<void> {
+  await crew($, await minutes($), await mine($))
+  const { id } = await read($, me)
+  await swap($, 'slot', isPlaces, old => give(old, id))
+}
+
 /** Whether this call waits. */
 async function hold($: EngineInterface, e: Record<string, unknown>): Promise<boolean> {
   const now = await minutes($)
   if (free(await settings($), now) || !(await $.agent.limits()).isBackgroundEnabled) return false
+  // A `-p` run ends with its turn: what waits there would never start.
+  if (headless && (await $.session.surfaces()).length === 0) return false
   // Whoever came first goes first.
   if (held.length === 0 && (await admit($, now))) return false
   const what = String(e.description ?? '')
+  // Asked again for what waits already: once is enough.
+  if (held.some(x => x.what === what && x.input.prompt === e.prompt)) return true
   const one = { what, t: now, input: bare(e) }
   $.ui.toast(w.held(what))
   poke($)
   // Last: if anything above failed, the agent starts, and must not wait here as well.
   held.push(one)
   did[0] += 1
+  await keep($)
   return true
 }
 
@@ -257,12 +303,14 @@ async function start($: EngineInterface, x: Held): Promise<void> {
   } catch (error) {
     news.push(failed(x, String(error)))
   }
+  did[3] += 1
   $.ui.toast(w.failed(x.what))
 }
 
 /** Starts what fits, in order; asks about what waited too long; `all` lets everything go. */
-async function pump($: EngineInterface, all = false): Promise<void> {
-  if (pumping) return
+async function pump($: EngineInterface, all = false): Promise<number> {
+  let gone = 0
+  if (pumping) return gone
   pumping = true
   try {
     if (held.length > 0) {
@@ -270,13 +318,19 @@ async function pump($: EngineInterface, all = false): Promise<void> {
       const late = held.filter(x => now - x.t >= PATIENCE)
       if (late.length > 0) {
         held = held.filter(x => now - x.t < PATIENCE)
-        news.push(tooLong(late))
+        did[3] += late.length
+        await ask($, now, tooLong(late))
       }
       const go = all || free(await settings($), now)
       // One at a time: the next look counts it before the next one goes.
       for (let first = true; held.length > 0 && (go || (first && (await admit($, now)))); first = false) {
-        await start($, held.shift()!)
+        const x = held.shift()
+        if (x === undefined) break
+        gone += 1
+        // Not waited for: a question of permission must not stop the looks.
+        void start($, x).then(() => tell($)).catch(() => undefined)
       }
+      if (gone + late.length > 0) await keep($)
       if (held.length > 0 && !ticking) {
         ticking = true
         $.clock.after(60_000, () => {
@@ -289,6 +343,18 @@ async function pump($: EngineInterface, all = false): Promise<void> {
   } finally {
     pumping = false
   }
+  return gone
+}
+
+/** Asks Claude whether the tasks are still wanted. A turn for it once a window at most, and none on a spent week:
+ * there Claude would only queue them again, hour after hour. Else it is read with the next request. */
+async function ask($: EngineInterface, now: number, text: string): Promise<void> {
+  const win = await load($, 'win', isWin)
+  const spent = win !== undefined && win.w !== null && now < win.w.r && win.w.p >= set.week
+  if (!spent && asked !== (win?.r ?? 0)) {
+    asked = win?.r ?? 0
+    news.push(text)
+  } else await $.session.append({ message: { type: 'user', content: [{ type: 'text', text }] } }).catch(() => undefined)
 }
 
 /** Tells Claude what it has to know: inside the running turn for nothing, else as a turn, seldom. */
@@ -318,26 +384,35 @@ export const register: Register = (on, options) => {
   w = words(options.language)
 
   on('session.start', async ($, e, next) => {
-    await update($, me, x => (x.id === '' ? { ...x, id: Math.random().toString(36).slice(2, 10) } : x))
+    headless = !e.isInteractive
+    await update($, me, named)
+    held = [...(await read($, queued))]
     await $.command.register({ name: 'rubato', description: w.about, argumentHint: '[auto|manual|log|pause|run|drop|chart|forget]', immediate: true })
+    $.clock.every(HEARTBEAT * 60_000, () => {
+      void queue($)
+    })
+    poke($)
     const lost = await load($, 'lost', isCount)
     if (lost !== undefined) {
       await $.store.delete('lost')
       $.ui.toast(w.lost(lost))
     }
-    $.clock.every(HEARTBEAT * 60_000, () => {
-      void queue($)
-    })
-    poke($)
     return next(e)
   }).catch(($, e, next) => next(e))
 
   on('session.end', async ($, e, next) => {
     // The conversation that asked for them is gone, and nobody else may read them.
     if (held.length > 0) {
-      if (e.reason === 'clear') $.ui.toast(w.lost(held.length))
-      else await $.store.set('lost', held.length)
+      const gone = held.length
       held = []
+      await keep($)
+      if (e.reason === 'clear') {
+        did[3] += gone
+        $.ui.toast(w.lost(gone))
+      } else {
+        await swap($, 'win', isWin, x => x && { ...x, did: plus(x.did, [0, 0, 0, gone], 1) })
+        await swap($, 'lost', isCount, x => (x ?? 0) + gone)
+      }
     }
     news = []
     if (e.reason !== 'clear') await $.store.delete(`s:${(await read($, me)).id}`)
@@ -345,17 +420,23 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   let seen = 0
+  let had: string | undefined
   on('session.measure', async ($, e, next) => {
     // A number said again counts too, but once a minute is enough.
     const now = await minutes($)
     if (e.changed.includes('rateLimits') || now - seen >= 1) {
       seen = now
-      void queue($, e.rateLimits)
+      const told = JSON.stringify(e.rateLimits)
+      const moved = e.changed.includes('rateLimits') && had !== undefined && had !== told
+      had = told
+      void queue($, e.rateLimits, moved)
     }
     return next(e)
   }).catch(($, e, next) => next(e))
 
   on('session.state', ($, e, next) => {
+    // Nothing runs, so no agent of a workflow does: one that broke off never says so.
+    if (e.status === 'idle') flows.clear()
     const now = e.status === 'waiting'
     if (now !== waiting) {
       waiting = now
@@ -383,12 +464,7 @@ export const register: Register = (on, options) => {
     const ran = await next(e)
     if (e.workflow !== undefined && ran.agentId !== undefined) flows.add(ran.agentId)
     poke($)
-    if (e.workflow === undefined) {
-      // It is counted from here on, so its place goes back.
-      await crew($, await minutes($), await mine($))
-      const { id } = await read($, me)
-      await swap($, 'slot', isPlaces, old => give(old, id))
-    }
+    if (!off && e.workflow === undefined) void seat($).catch(() => undefined)
     return ran
   }).catch(($, e, next) => next(e))
 
@@ -435,8 +511,7 @@ export const register: Register = (on, options) => {
       fresh = 0
       away.clear()
       await tail
-      const all = held.length
-      await pump($, true)
+      const all = await pump($, true)
       for (const key of await $.store.keys()) await $.store.delete(key)
       $.ui.status(undefined)
       return { text: w.forgot + (all > 0 ? `\n${w.released(all)}` : '') }
@@ -458,10 +533,12 @@ export const register: Register = (on, options) => {
       const x = held[i]
       if (x === undefined) return { text: held.length === 0 ? w.empty : w.help }
       held.splice(i, 1)
+      await keep($)
       if (word === 'run') {
         void start($, x).then(() => tell($))
         return { text: w.started(x.what) }
       }
+      did[3] += 1
       // Read with the next request; no turn is started for it.
       await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: dropped(x) }] } }).catch(() => undefined)
       return { text: w.dropped(x.what) }

@@ -1,4 +1,4 @@
-import { EARLY, QUIET } from './shape'
+import { EARLY, QUIET, STALE } from './shape'
 import type { Hist, Mode, Win } from './shape'
 import type { Verdict } from './judge'
 import type { Words } from './words'
@@ -38,7 +38,7 @@ export function status(v: View, w: Words): string {
     }
   }
   lines.push(w.agents(v.mine, v.total, v.sessions))
-  if (x.know) lines.push(w.fit(x.can))
+  if (x.know && v.mode !== 'log') lines.push(w.fit(x.can))
   if (v.waiting.length > 0) {
     lines.push(w.waits(v.waiting.length))
     lines.push(...v.waiting.map((q, i) => `  ${i + 1}. ${q.what} (${w.since(span(v.now - q.t, w))})`))
@@ -47,8 +47,8 @@ export function status(v: View, w: Words): string {
   const last = rows.slice(-8)
   if (rows.length > 0) {
     lines.push(w.rows(rows.length))
-    lines.push(last.map(r => pct(r[1]) + (r[5] > 0 ? ` (${w.idle(span(r[5], w))})` : '') + (r[10] & (EARLY | QUIET) ? '*' : '')).join(', '))
-    if (last.some(r => r[10] & (EARLY | QUIET))) lines.push(w.star)
+    lines.push(last.map(r => pct(r[1]) + (r[5] > 0 ? ` (${w.idle(span(r[5], w))})` : '') + (r[10] & (EARLY | QUIET | STALE) ? '*' : '')).join(', '))
+    if (last.some(r => r[10] & (EARLY | QUIET | STALE))) lines.push(w.star)
   }
   const told = rows.filter(r => r[13] >= 1)
   if (told.length > 0) lines.push(w.error((told.reduce((s, r) => s + Math.abs(r[12]), 0) / told.length).toFixed(1), told.length))

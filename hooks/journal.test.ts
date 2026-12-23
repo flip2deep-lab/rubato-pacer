@@ -9,7 +9,7 @@ const NONE = { m: 0, n: 0, sessions: 0 }
 const at = (p: number, r = T + WINDOW): Reading => ({ r, p })
 const see = (five: Reading | null, fresh = true, week: Reading | null = null) => ({ five, week, fresh })
 const open = (p = 5, crew = { m: 1, n: 2, sessions: 1 }) => step(undefined, T, crew, see(at(p))).win!
-const row = (r: number, used = 90): Row => [r, used, 40, 12, 0, 0, 5.12, 21.34, 5, 3, 0, 92, 0, 0, 0, 0, 0, 0]
+const row = (r: number, used = 90): Row => [r, used, 40, 12, 0, 0, 5.12, 21.34, 5, 3, 0, 92, 0, 0, 0, 0, 0, 0, 0, 300, 2, 0]
 
 describe('hours', () => {
   test('are counted by who was at work before the look', () => {
@@ -132,7 +132,7 @@ describe('the row of a window', () => {
     const quiet: Win = { ...open(60), m: 0, n: 0, hour: [T + 240, 60, 3, 4, 0, 0], H: 3, A: 4, at: T + 290 }
     expect(rowOf({ win: quiet, early: false }, 'log')[10]).toBe(QUIET)
     expect(rowOf({ win: { ...quiet, H: 3.5 }, early: true }, 'log')[10]).toBe(EARLY)
-    expect(rowOf({ win: { ...quiet, H: 3.5, at: T + 100 }, early: false }, 'log')[10]).toBe(STALE)
+    expect(rowOf({ win: { ...quiet, H: 3.5, busy: T + 280, at: T + 100 }, early: false }, 'log')[10]).toBe(STALE)
   })
   test('weekly points spent', () => {
     const a = step(undefined, T, NONE, see(at(1), true, { r: T + 5000, p: 30 })).win!
@@ -173,7 +173,7 @@ describe('history', () => {
     let now = T
     for (let i = 0; i < 3 * 1752; i++) {
       now = T + i * WINDOW
-      h = record(h, [now, 91.5, 100, 12.5, 2, 137, 14.87, 34.99, 7, 12, 7, 45.25, -10.25, 31.25, 12, 14, 14, 2], now) ?? h
+      h = record(h, [now, 91.5, 100, 12.5, 2, 137, 14.87, 34.99, 7, 12, 7, 45.25, -10.25, 31.25, 12, 14, 14, 2, 1, 300, 14, 120], now) ?? h
       h = recordWeek(h, { r: Math.ceil(now / WEEK) * WEEK, p: 97.5 }) ?? h
     }
     const win = open(0)

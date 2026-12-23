@@ -26,22 +26,24 @@ export function advance(win: Win, now: number): Win {
   // Work sends a heartbeat; a longer silence is a sleeping computer or a closed session.
   const gap = end - win.t
   const h = (gap > SILENT ? HEARTBEAT : gap) / 60
-  return { ...win, t: end, H: win.H + win.m * h, A: win.A + win.n * h }
+  const busy = win.m + win.n === 0 ? win.busy : gap > SILENT ? win.t : end
+  return { ...win, t: end, H: win.H + win.m * h, A: win.A + win.n * h, busy }
 }
 
-export type Seen = { five: Reading | null; week: Reading | null; fresh: boolean }
+/** `fresh`: from a request just made; `moved`: and not what this session was told before, so not an old number said again. */
+export type Seen = { five: Reading | null; week: Reading | null; fresh: boolean; moved?: boolean }
 export type Crew = { m: number; n: number; sessions: number }
 
 /** The next state of the window, and the window to close, if one ended. */
 export function step(old: Win | undefined, now: number, crew: Crew, seen: Seen, cal?: Cal): { win?: Win; ended?: { win: Win; early: boolean } } {
-  const { five, week, fresh } = seen
+  const { five, week, fresh, moved = fresh } = seen
   let ended: { win: Win; early: boolean } | undefined
   let win = old === undefined ? undefined : advance(old, now)
   if (win !== undefined) {
     const other = five !== null && Math.abs(five.r - win.r) > SAME
     const fell = five !== null && !other && five.p < win.p - DROP
     if (now >= win.r) ended = { win, early: false }
-    else if (fresh && (other || fell)) ended = { win, early: true }
+    else if (moved && (other || fell)) ended = { win, early: true }
     else if (other) return { win: { ...win, ...crewOf(win, crew) } } // an old number from a session that slept
     if (ended) win = undefined
   }
@@ -50,7 +52,8 @@ export function step(old: Win | undefined, now: number, crew: Crew, seen: Seen, 
     win = {
       r: five.r, from: now, p0: five.p, t: now, p: five.p, at: now, m: 0, n: 0, H: 0, A: 0, Ha: 0, Aa: 0,
       seg: [now, five.p, 0, 0], s: ZERO, alone: [0, 0], goal: -1,
-      full: 0, hour: null, w: week, ws: 0, top: 0, ss: 0, did: [0, 0, 0],
+      full: 0, hour: null, w: week, ws: 0, top: 0, ss: 0, did: [0, 0, 0, 0],
+      busy: 0, mode: -1, cap: 0,
     }
   }
   win = { ...win, ...crewOf(win, crew) }
@@ -97,7 +100,7 @@ const crewOf = (win: Win, crew: Crew) => ({
 })
 
 export function rowOf({ win, early }: { win: Win; early: boolean }, mode: Mode): Row {
-  const worked = win.hour === null || win.H + win.A > win.hour[2] + win.hour[3]
+  const worked = early || win.full !== 0 || win.busy > win.r - 60
   const marks = (early ? EARLY : 0) | (worked ? 0 : QUIET) | (win.r - win.at > 15 && win.full === 0 ? STALE : 0)
   let [off, f] = [0, 0]
   if (win.hour !== null && !early) {
@@ -109,9 +112,10 @@ export function rowOf({ win, early }: { win: Win; early: boolean }, mode: Mode):
     if (win.full !== 0 && off < 0) [off, f] = [0, 0]
   }
   return [
-    win.r, win.p, win.w?.p ?? 0, win.ws, MODES.indexOf(mode),
+    win.r, win.p, win.w?.p ?? 0, win.ws, win.mode < 0 ? MODES.indexOf(mode) : win.mode,
     win.full === 0 ? 0 : Math.round(win.r - win.full), r2(win.H), r2(win.A), win.top, win.ss, marks,
     r2(win.goal < 0 ? TARGET : win.goal), r2(off), r2(f), win.p0, ...win.did,
+    Math.round(win.r - win.from), Math.max(0, Math.round(win.r - win.at)), Math.round(win.cap),
   ]
 }
 

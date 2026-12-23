@@ -1,4 +1,5 @@
 // Agents that wait for room. Their tasks stay in this session's memory and are never stored.
+import type { Held } from '../types'
 
 /** What the engine adds to a call; the rest is the call as Claude made it. */
 const OWN = ['tool', 'tool_use_id', 'agentId', 'requestMeta', 'consent']
@@ -7,7 +8,6 @@ export const PATIENCE = 60
 /** Minutes a place is kept for an agent on its way. */
 const PLACE = 1
 
-export type Held = { what: string; t: number; input: Record<string, unknown> }
 /** Places taken by agents not yet seen running: minute, session. */
 export type Places = [number, string][]
 export const isPlaces = (x: unknown): x is Places =>
@@ -26,9 +26,10 @@ export function give(old: Places | undefined, id: string): Places | undefined {
   return i < 0 ? undefined : old!.filter((_, k) => k !== i)
 }
 
-/** The only fields that make a call something else than a new background agent of its own. */
+/** Nothing that makes a call something else than a new background agent. One with a name may be written to
+ * right away, so it has to be there. */
 export const plain = (e: Record<string, unknown>) =>
-  e.run_in_background !== false && e.subagent_type !== 'fork' && e.isolation !== 'remote' && e.resume === undefined
+  e.run_in_background !== false && e.subagent_type !== 'fork' && e.isolation !== 'remote' && e.resume === undefined && e.name === undefined
 
 // What Claude reads.
 export const QUEUED =

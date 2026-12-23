@@ -151,19 +151,21 @@ test('/rubato tells the state; forget erases it and stays silent', async ($, on)
 /** A window at 40 %, three hours left, every hour at 8: one agent fits. */
 const CAL = { r: 0, b0: 8, s: [0, 0, 0, 0, 0] }
 const MIN = 60_000
-async function auto($: any, on: any, kept: Record<string, unknown> = {}, first = ['a']) {
+async function auto($: any, on: any, kept: Record<string, unknown> = {}, first = ['a'], more: { surfaces?: string[]; isInteractive?: boolean; hang?: boolean } = {}) {
   const w = world(on, { cfg: { mode: 'auto' }, cal: CAL, ...kept })
   const seen = { ran: [] as any[], started: [] as any[], told: w.told, toasts: [] as string[], line: '', notes: [] as any[], answer: { result: { status: 'async_launched', agentId: 'q' } } as any }
   on('tool.call', (_: any, e: any) => { seen.ran.push(e); return { result: {} } })
   on('classic.PostToolUse', () => ({}))
+  on('agent.spawn', () => ({ model: 'm', agentId: 'z' }))
+  on('session.surfaces', () => ({ value: more.surfaces ?? ['desktop'] }))
   on('agent.limits', () => ({ value: { concurrent: 64, depth: 3, isBackgroundEnabled: true } }))
-  on('agent.call', (_: any, e: any) => { seen.started.push(e); w.agents.push('q'); return { value: seen.answer } })
+  on('agent.call', (_: any, e: any) => { seen.started.push(e); if (more.hang) return new Promise(() => {}); w.agents.push('q'); return { value: seen.answer } })
   on('ui.toast', (_: any, e: any) => { seen.toasts.push(e.text); return { value: undefined } })
   on('ui.status', (_: any, e: any) => { seen.line = e.text; return { value: undefined } })
   on('session.append', (_: any, e: any, next: any) => { seen.notes.push(e); return next(e) })
   w.limits = limits(40, START + 3 * HOUR)
   w.agents = first
-  await $.session.start(START_SESSION)
+  await $.session.start({ ...START_SESSION, isInteractive: more.isInteractive ?? true })
   await w.clock.advance(2_000)
   const measure = async (p = 40) => {
     w.limits = limits(p, START + 3 * HOUR)
@@ -191,7 +193,7 @@ test('auto: an agent beyond what fits waits, and starts with every field once th
   expect(seen.toasts.some(x => x.includes('Started from the queue: look'))).toBe(true)
   // Counted at the next look.
   await measure()
-  expect(w.get('win').did).toEqual([1, 1, 0])
+  expect(w.get('win').did).toEqual([1, 1, 0, 0])
 })
 
 test('auto: what fits starts at once, and a place is taken once', async ($, on) => {
@@ -294,11 +296,14 @@ test('auto: a queue lost with its session is told at the next start', async ($, 
   expect(w.get('lost')).toBe(undefined)
 })
 
-test('manual: advice comes after two equal looks, once, and starts no turn', async ($, on) => {
+test('manual: advice comes after a minute of the same, once, and starts no turn', async ($, on) => {
   const { w, seen, measure } = await auto(any($), on, { cfg: { mode: 'manual' } }, ['a', 'b', 'c'])
   await measure()
-  await measure()
-  await measure()
+  expect(seen.toasts.length).toBe(0)
+  for (let i = 0; i < 4; i++) {
+    await w.clock.advance(MIN)
+    await measure()
+  }
   expect(seen.toasts.filter(x => x.includes('Start no new agents')).length).toBe(1)
   expect(seen.line).toContain('Rubato: 4')
   expect(w.turns).toBe(0)
@@ -352,4 +357,112 @@ test('a background command is timed to its notification, which passes unchanged'
   // One came back after 6 minutes; two are still away: a queue is seen before it ends.
   expect(log[0][3]).toBe(3)
   expect(log[0][1] > 20).toBe(true)
+})
+
+test('an old number said again by another session closes nothing', async ($, on) => {
+  const { w } = await auto(any($), on, { cfg: { mode: 'log' } })
+  const say = async (p: number, changed: string[]) => {
+    await any($).session.measure({ context: {}, rateLimits: limits(p, START + 3 * HOUR), changed })
+    await w.clock.advance(61_000)
+  }
+  await say(30, ['rateLimits'])
+  w.limits = limits(45, START + 3 * HOUR)
+  await w.clock.advance(6 * MIN)
+  expect(w.get('win').p).toBe(45)
+  await say(30, ['context'])
+  expect([w.get('win').p, w.get('hist')?.rows.length ?? 0, w.get('cal') !== undefined || w.keys().length > 0]).toEqual([45, 0, true])
+  // A number of its own that moved, and down: this is another account.
+  await say(3, ['rateLimits'])
+  expect(w.get('hist').rows[0][10] & 1).toBe(1)
+  expect(w.get('win').p).toBe(3)
+})
+
+test('the row says how the window was watched: mode, minutes, age of the last number', async ($, on) => {
+  const { w, say } = await auto(any($), on, { cfg: { mode: 'log' } }, [])
+  await w.clock.advance(HOUR)
+  await say('auto')
+  await w.clock.advance(3 * HOUR)
+  const [row] = w.get('hist').rows
+  expect(row.length).toBe(22)
+  expect(row[4]).toBe(3)
+  expect(Math.round(row[19] / 10)).toBe(18)
+  expect(row[10] & 2).toBe(2)
+})
+
+test('time at the ceiling is told', { options: { agents: 1 } }, async ($, on) => {
+  const { w, measure } = await auto(any($), on, { cfg: { mode: 'log' }, cal: { r: 0, b0: 2, s: [0, 0, 0, 0, 0] } })
+  for (let i = 0; i < 4; i++) {
+    await w.clock.advance(5 * MIN)
+    await measure()
+  }
+  expect(w.get('win').cap > 15).toBe(true)
+})
+
+test('what another version wrote is put aside, not lost', async ($, on) => {
+  const old = { rows: [[1, 2, 3]], weeks: [], resets: [] }
+  const { w } = await auto(any($), on, { cfg: { mode: 'log' }, hist: old }, [])
+  await w.clock.advance(4 * HOUR)
+  expect(w.get('hist').rows.length).toBe(1)
+  expect(w.get('hist.bad')).toEqual(old)
+})
+
+test('auto: a run without a screen holds nobody', async ($, on) => {
+  const { agent } = await auto(any($), on, {}, ['a'], { isInteractive: false, surfaces: [] })
+  expect((await agent()).deny).toBe(undefined)
+})
+
+test('auto: ten calls at once take no more than the free places', { options: { agents: 5 } }, async ($, on) => {
+  const { seen, agent } = await auto(any($), on, { cal: { r: 0, b0: 2, s: [0, 0, 0, 0, 0] } }, [])
+  await Promise.all(Array.from({ length: 10 }, (_, i) => agent({ description: `t${i}`, prompt: `p${i}` })))
+  expect(seen.ran.length).toBe(5)
+})
+
+test('auto: with nothing to go by the queue still keeps under the ceiling', { options: { agents: 1 } }, async ($, on) => {
+  const { w, seen, agent } = await auto(any($), on)
+  for (const x of ['one', 'two', 'three']) await agent({ description: x, prompt: x })
+  // The window ends, and no number of the next one has come.
+  w.limits = []
+  await w.clock.advance(3 * HOUR + 2 * MIN)
+  expect(seen.started.length).toBe(0)
+})
+
+test('auto: a start that waits for an answer stops nothing else', async ($, on) => {
+  const { w, seen, measure, agent, say } = await auto(any($), on, {}, ['a'], { hang: true })
+  await agent()
+  w.agents = []
+  await measure()
+  expect(seen.started.length).toBe(1)
+  await measure(55)
+  expect(w.get('win').p).toBe(55)
+  expect(await say('')).toContain('55%')
+})
+
+test('auto: the same call twice waits once; one with a name does not wait', async ($, on) => {
+  const { agent, say } = await auto(any($), on)
+  await agent()
+  expect(String((await agent()).deny)).toContain('Not an error')
+  expect(await say('')).toContain('Waiting: 1')
+  expect((await agent({ name: 'bob' })).deny).toBe(undefined)
+})
+
+test('auto: Claude is woken about late tasks once a window; later it reads of them with the next request', async ($, on) => {
+  const { w, seen, measure, agent } = await auto(any($), on)
+  for (let hour = 0; hour < 2; hour++) {
+    await agent({ prompt: `p${hour}` })
+    for (let i = 0; i < 7; i++) {
+      await w.clock.advance(10 * MIN)
+      await measure(45 + hour * 24 + i * 3)
+    }
+  }
+  expect(seen.told.length).toBe(1)
+  expect(seen.notes.length).toBe(1)
+  expect(w.get('win').did[3]).toBe(2)
+})
+
+test('forget stays silent when an agent starts after it', async ($, on) => {
+  const { w, say } = await auto(any($), on, { cfg: { mode: 'log' } })
+  await say('forget')
+  await any($).agent.spawn({ prompt: 'p', description: 'd', subagentType: 'x' })
+  await w.clock.advance(HOUR)
+  expect(w.keys()).toEqual([])
 })

@@ -46,16 +46,23 @@ export type Win = {
   ws: number // weekly points spent
   top: number // most agents at once
   ss: number // most sessions at once
-  did: [number, number, number] // agents queued, agents started from the queue, turns Rubato started
+  did: [number, number, number, number] // agents queued, started from the queue, turns Rubato started, agents queued and never started
+  busy: number // the last minute somebody was at work, or 0
+  mode: number // as MODES counts them if it was one all along, or MIXED
+  cap: number // minutes in which only the ceiling kept more agents from fitting
 }
+/** The mode changed inside the window, or there was a pause. */
+export const MIXED = 3
 export const EARLY = 1 // closed before its reset: another account or plan
 export const QUIET = 2 // nobody worked in the last hour
 export const STALE = 4 // the last reading came over 15 minutes before the reset
 /** reset, used, weekly %, weekly points spent, mode, idle minutes, H, A, most agents, most sessions, marks,
  * goal, error of the forecast an hour before, points it expected, percent when first seen,
- * agents queued, agents started from the queue, turns Rubato started */
+ * agents queued, started from the queue, turns Rubato started, agents queued and never started,
+ * minutes of the window that were watched, age of the last reading at the reset, minutes at the ceiling */
 export type Row = [
   number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number,
+  number, number, number, number,
 ]
 /** week number, windows, sum of used, sum of idle minutes */
 export type Week = [number, number, number, number]
@@ -69,8 +76,8 @@ const obj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' 
 export function isWin(x: unknown): x is Win {
   return (
     obj(x) &&
-    ['r', 'from', 'p0', 't', 'p', 'at', 'm', 'n', 'H', 'A', 'Ha', 'Aa', 'goal', 'full', 'ws', 'top', 'ss'].every(k => num(x[k])) &&
-    nums(x.seg, 4) && nums(x.s, 5) && nums(x.alone, 2) && nums(x.did, 3) &&
+    ['r', 'from', 'p0', 't', 'p', 'at', 'm', 'n', 'H', 'A', 'Ha', 'Aa', 'goal', 'full', 'ws', 'top', 'ss', 'busy', 'mode', 'cap'].every(k => num(x[k])) &&
+    nums(x.seg, 4) && nums(x.s, 5) && nums(x.alone, 2) && nums(x.did, 4) &&
     (x.hour === null || nums(x.hour, 6)) &&
     (x.w === null || (obj(x.w) && num(x.w.r) && num(x.w.p)))
   )
@@ -78,7 +85,7 @@ export function isWin(x: unknown): x is Win {
 export function isHist(x: unknown): x is Hist {
   return (
     obj(x) &&
-    Array.isArray(x.rows) && x.rows.every(q => nums(q, 18)) &&
+    Array.isArray(x.rows) && x.rows.every(q => Array.isArray(q) && q.length >= 22 && q.every(num)) &&
     Array.isArray(x.weeks) && x.weeks.every(q => nums(q, 4)) &&
     Array.isArray(x.resets) && x.resets.every(q => nums(q, 2))
   )
