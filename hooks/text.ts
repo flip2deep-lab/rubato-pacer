@@ -1,5 +1,5 @@
-import { EARLY, QUIET } from './journal'
-import type { Hist, Mode, Win } from './journal'
+import { EARLY, QUIET } from './shape'
+import type { Hist, Mode, Win } from './shape'
 
 const pct = (x: number) => `${Math.round(x)}%`
 export function span(min: number): string {

@@ -2,8 +2,11 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Me } from '../types'
-import { HEARTBEAT, MODES, SILENT, isBeat, isHist, isWin, reading, record, recordWeek, rowOf, step } from './journal'
-import type { Crew, Limit, Mode } from './journal'
+import { reading, record, recordWeek, rowOf, step } from './journal'
+import type { Crew } from './journal'
+import { goal, learn, plain } from './pace'
+import { HEARTBEAT, MODES, SILENT, TARGET, isBeat, isCal, isHist, isWin } from './shape'
+import type { Limit, Mode } from './shape'
 import { load, swap } from './store'
 import { status } from './text'
 
@@ -11,6 +14,7 @@ const me = atom({ plugin: 'rubato', key: 'me' } as const, { id: '', busy: false 
 
 type Cfg = { mode: Mode }
 const isCfg = (x: unknown): x is Cfg => typeof x === 'object' && x !== null && MODES.includes((x as Cfg).mode)
+const STOP = 98
 const isId = (key: string) => key.startsWith('s:')
 
 /** Agents of workflows, which `$.agent.list()` leaves out. */
@@ -65,9 +69,21 @@ async function look($: EngineInterface, limits: readonly Limit[], fresh: boolean
     const held = await $.store.get('win', { isVersioned: true })
     const old = isWin(held.value) ? held.value : undefined
     if (old === undefined && seen.five === null) return
-    const { win, ended } = step(old, now, all, seen)
+    const next = step(old, now, all, seen, await load($, 'cal', isCal))
+    const { ended } = next
+    let { win } = next
     // The row first: whoever loses the race for `win` finds it already there.
-    if (ended !== undefined) await swap($, 'hist', isHist, h => record(h, rowOf(ended, how), now))
+    if (ended !== undefined) {
+      await swap($, 'hist', isHist, h => record(h, rowOf(ended, how), now))
+      // Another account or plan: its prices are not these.
+      if (ended.early) await $.store.delete('cal')
+      else if (ended.win.H + ended.win.A > 0) {
+        await swap($, 'cal', isCal, c => learn(c, ended.win.r, ended.win.s, plain(ended.win)))
+      }
+    }
+    if (win !== undefined && win.goal < 0) {
+      win = { ...win, goal: goal((await load($, 'hist', isHist))?.rows ?? [], win.w, now, TARGET, STOP) }
+    }
     const w = win?.w ?? ended?.win.w ?? null
     if (w !== null && w !== undefined && (ended !== undefined || w.p !== old?.w?.p)) {
       await swap($, 'hist', isHist, h => recordWeek(h, w))

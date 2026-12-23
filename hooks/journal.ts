@@ -1,74 +1,16 @@
-// The journal: plain data in, plain data out, no `$`. Times are minutes since the epoch.
+// The journal: plain data in, plain data out, no `$`.
+import {
+  EARLY, HEARTBEAT, KEEP, MAX_WEEKS, MODES, QUIET, SILENT, STALE, STRETCH, TARGET, WEEK,
+} from './shape'
+import type { Cal, Limit, Mode, Hist, Reading, Row, Week, Win } from './shape'
+import { ZERO, add, pace, priceOf } from './pace'
 
-export const WINDOW = 300
-export const WEEK = 7 * 24 * 60
-export const HEARTBEAT = 5
-export const SILENT = 12
-export const MAX_POINTS = 120
-export const KEEP = 8 * WEEK
-export const MAX_WEEKS = 104
+const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
+const r2 = (x: number) => Math.round(x * 100) / 100
 /** Two readings of one reset may differ by a little; further apart they are two windows. */
 const SAME = 10
 /** A fresh reading this far below the highest one is a new allowance, not a late answer. */
 const DROP = 5
-
-export type Limit = { kind: string; percentUsed: number; resetsAt?: string }
-export type Reading = { r: number; p: number }
-export type Mode = 'log' | 'manual' | 'auto'
-export const MODES: readonly Mode[] = ['log', 'manual', 'auto']
-
-/** minute, percent used, conversation-hours and agent-hours so far */
-export type Point = [number, number, number, number]
-export type Win = {
-  r: number // when it resets
-  t: number // hours are counted up to here
-  p: number // the highest percent seen
-  at: number // when a reading last came
-  m: number // conversations working
-  n: number // agents running
-  H: number
-  A: number
-  pts: Point[]
-  full: number // when it reached 100 %, or 0
-  hour: Point | null // where it stood an hour before the reset
-  w: Reading | null // the weekly window
-  w0: number // weekly percent at the first reading
-  top: number // most agents at once
-  ss: number // most sessions at once
-}
-export const EARLY = 1 // closed before its reset: another account or plan
-export const QUIET = 2 // nobody worked in the last hour
-export const STALE = 4 // the last reading came over 15 minutes before the reset
-/** reset, used, weekly %, weekly points spent, mode, idle minutes, H, A, most agents, most sessions, marks */
-export type Row = [number, number, number, number, number, number, number, number, number, number, number]
-/** week number, windows, sum of used, sum of idle minutes */
-export type Week = [number, number, number, number]
-export type Hist = { rows: Row[]; weeks: Week[]; resets: [number, number][] }
-export type Beat = { t: number; m: number; n: number }
-
-const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
-const nums = (x: unknown, size: number): boolean => Array.isArray(x) && x.length === size && x.every(num)
-const obj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
-const r2 = (x: number) => Math.round(x * 100) / 100
-
-export function isWin(x: unknown): x is Win {
-  return (
-    obj(x) &&
-    ['r', 't', 'p', 'at', 'm', 'n', 'H', 'A', 'full', 'w0', 'top', 'ss'].every(k => num(x[k])) &&
-    Array.isArray(x.pts) && x.pts.every(q => nums(q, 4)) &&
-    (x.hour === null || nums(x.hour, 4)) &&
-    (x.w === null || (obj(x.w) && num(x.w.r) && num(x.w.p)))
-  )
-}
-export function isHist(x: unknown): x is Hist {
-  return (
-    obj(x) &&
-    Array.isArray(x.rows) && x.rows.every(q => nums(q, 11)) &&
-    Array.isArray(x.weeks) && x.weeks.every(q => nums(q, 4)) &&
-    Array.isArray(x.resets) && x.resets.every(q => nums(q, 2))
-  )
-}
-export const isBeat = (x: unknown): x is Beat => obj(x) && num(x.t) && num(x.m) && num(x.n)
 
 export function reading(limits: readonly Limit[], kind: string, now: number): Reading | null {
   const one = limits.find(x => x.kind === kind)
@@ -84,22 +26,14 @@ export function advance(win: Win, now: number): Win {
   // Work sends a heartbeat; a longer silence is a sleeping computer or a closed session.
   const gap = end - win.t
   const h = (gap > SILENT ? HEARTBEAT : gap) / 60
-  const next = { ...win, t: end, H: win.H + win.m * h, A: win.A + win.n * h }
-  const mark = win.r - 60
-  // Only a look near the mark can say where the window stood an hour before the reset.
-  if (win.hour === null && end >= mark && end <= mark + 15) next.hour = [end, win.p, next.H, next.A]
-  return next
-}
-
-function thin(pts: Point[]): Point[] {
-  return pts.length <= MAX_POINTS ? pts : pts.filter((_, i) => i % 2 === 0 || i === pts.length - 1)
+  return { ...win, t: end, H: win.H + win.m * h, A: win.A + win.n * h }
 }
 
 export type Seen = { five: Reading | null; week: Reading | null; fresh: boolean }
 export type Crew = { m: number; n: number; sessions: number }
 
 /** The next state of the window, and the window to close, if one ended. */
-export function step(old: Win | undefined, now: number, crew: Crew, seen: Seen): { win?: Win; ended?: { win: Win; early: boolean } } {
+export function step(old: Win | undefined, now: number, crew: Crew, seen: Seen, cal?: Cal): { win?: Win; ended?: { win: Win; early: boolean } } {
   const { five, week, fresh } = seen
   let ended: { win: Win; early: boolean } | undefined
   let win = old === undefined ? undefined : advance(old, now)
@@ -114,23 +48,50 @@ export function step(old: Win | undefined, now: number, crew: Crew, seen: Seen):
   if (win === undefined) {
     if (five === null) return { ended }
     win = {
-      r: five.r, t: now, p: five.p, at: now, m: 0, n: 0, H: 0, A: 0, pts: [[r2(now), five.p, 0, 0]],
-      full: 0, hour: null, w: week, w0: week?.p ?? 0, top: 0, ss: 0,
+      r: five.r, from: now, p0: five.p, t: now, p: five.p, at: now, m: 0, n: 0, H: 0, A: 0, Ha: 0, Aa: 0,
+      seg: [now, five.p, 0, 0], s: ZERO, alone: [0, 0], goal: -1,
+      full: 0, hour: null, w: week, ws: 0, top: 0, ss: 0,
     }
   }
   win = { ...win, ...crewOf(win, crew) }
-  if (five !== null) {
-    if (five.p > win.p) win = { ...win, p: five.p, pts: thin([...win.pts, [r2(now), five.p, r2(win.H), r2(win.A)]]) }
-    if (fresh) win = { ...win, at: now }
-    if (win.p >= 100 && win.full === 0) win = { ...win, full: now }
-  }
+  if (five !== null && (five.p > win.p || (fresh && five.p === win.p))) win = take(win, five.p, now)
   if (week !== null) {
     const same = win.w !== null && Math.abs(week.r - win.w.r) <= SAME
-    if (!same && (win.w === null || week.r > win.w.r || fresh)) win = { ...win, w: week, w0: week.p }
-    else if (same && week.p > win.w!.p) win = { ...win, w: week }
+    if (same && week.p > win.w!.p) win = { ...win, w: week, ws: win.ws + week.p - win.w!.p }
+    // A new week, or the first word of one: what this window may take has to be found again.
+    else if (!same && (win.w === null || week.r > win.w.r || fresh)) {
+      win = { ...win, w: week, ws: win.ws + (win.w === null ? 0 : week.p), goal: -1 }
+    }
+  }
+  if (win.hour === null && win.full === 0 && now >= win.r - 60 && now <= win.r - 45) {
+    // Only a look near the mark can say where the window stood an hour before the reset.
+    const cost = priceOf(cal, win)
+    const x = pace({ ...sight(win), b: cost?.b ?? 0, c: cost?.c ?? 0, m: 0, n: 0, left: 1, goal: 0, top: 0 })
+    win = { ...win, hour: [now, x.used, win.H, win.A, x.s * (cost?.b ?? 0), x.s * (cost?.c ?? 0)] }
   }
   return { win, ended }
 }
+/** What the arithmetic needs to know of a window. */
+export const sight = (win: Win) => ({
+  used: win.p, p0: win.p0, h: win.Ha, a: win.Aa, dh: win.H - win.Ha, da: win.A - win.Aa,
+})
+
+/** A reading that stands: the hours up to it are paid for by it. At 100 % hours go on and the percent does not. */
+function take(win: Win, p: number, now: number): Win {
+  if (win.full !== 0) return { ...win, at: now }
+  const next = { ...win, p, at: now, Ha: win.H, Aa: win.A, full: p >= 100 ? now : 0 }
+  const [t0, p0, h0, a0] = win.seg
+  if (p >= 100 || now - t0 < STRETCH) return next
+  const t = (now - t0) / 60
+  const [h, a, d] = [win.H - h0, win.A - a0, p - p0]
+  return {
+    ...next,
+    seg: [now, p, win.H, win.A],
+    s: add(win.s, t, h, a, d),
+    alone: a === 0 ? [win.alone[0] + t, win.alone[1] + d] : win.alone,
+  }
+}
+
 const crewOf = (win: Win, crew: Crew) => ({
   m: crew.m, n: crew.n, top: Math.max(win.top, crew.n), ss: Math.max(win.ss, crew.sessions),
 })
@@ -138,9 +99,19 @@ const crewOf = (win: Win, crew: Crew) => ({
 export function rowOf({ win, early }: { win: Win; early: boolean }, mode: Mode): Row {
   const worked = win.hour === null || win.H + win.A > win.hour[2] + win.hour[3]
   const marks = (early ? EARLY : 0) | (worked ? 0 : QUIET) | (win.r - win.at > 15 && win.full === 0 ? STALE : 0)
+  let [off, f] = [0, 0]
+  if (win.hour !== null && !early) {
+    const [, stood, h, a, b, c] = win.hour
+    // By the hours that were worked, so a change of crew is not taken for a wrong price.
+    f = Math.max(0, b * (win.Ha - h) + c * (win.Aa - a))
+    off = win.p - stood - f
+    // It ran into the limit as foretold: by how much it would have gone over nobody knows.
+    if (win.full !== 0 && off < 0) [off, f] = [0, 0]
+  }
   return [
-    win.r, win.p, win.w?.p ?? 0, Math.max(0, (win.w?.p ?? 0) - win.w0), MODES.indexOf(mode),
+    win.r, win.p, win.w?.p ?? 0, win.ws, MODES.indexOf(mode),
     win.full === 0 ? 0 : Math.round(win.r - win.full), r2(win.H), r2(win.A), win.top, win.ss, marks,
+    r2(win.goal < 0 ? TARGET : win.goal), r2(off), r2(f), win.p0,
   ]
 }
 

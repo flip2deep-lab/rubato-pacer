@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
-import {
-  EARLY, KEEP, MAX_POINTS, QUIET, STALE, WEEK, WINDOW, advance, isHist, isWin, reading, record, recordWeek, rowOf, step,
-} from './journal'
-import type { Hist, Reading, Row, Win } from './journal'
+import { advance, reading, record, recordWeek, rowOf, step } from './journal'
+import { EARLY, KEEP, QUIET, STALE, WEEK, WINDOW, isCal, isHist, isWin } from './shape'
+import type { Cal, Hist, Reading, Row, Win } from './shape'
 
 const T = 30_000_000
 const near = (x: number) => Math.round(x * 1000) / 1000
@@ -10,7 +9,7 @@ const NONE = { m: 0, n: 0, sessions: 0 }
 const at = (p: number, r = T + WINDOW): Reading => ({ r, p })
 const see = (five: Reading | null, fresh = true, week: Reading | null = null) => ({ five, week, fresh })
 const open = (p = 5, crew = { m: 1, n: 2, sessions: 1 }) => step(undefined, T, crew, see(at(p))).win!
-const row = (r: number, used = 90): Row => [r, used, 40, 12, 0, 0, 5.12, 21.34, 5, 3, 0]
+const row = (r: number, used = 90): Row => [r, used, 40, 12, 0, 0, 5.12, 21.34, 5, 3, 0, 92, 0, 0, 0]
 
 describe('hours', () => {
   test('are counted by who was at work before the look', () => {
@@ -42,11 +41,58 @@ describe('readings', () => {
     const win = step(open(40), T + 1, NONE, see(at(38), false)).win!
     expect(win.p).toBe(40)
   })
-  test('points stay within the limit and keep the last one', () => {
-    let win = open(0)
-    for (let i = 1; i <= 1000; i++) win = step(win, T + i / 4, NONE, see(at(i / 10))).win!
-    expect(win.pts.length).toBeLessThanOrEqual(MAX_POINTS)
-    expect(win.pts.at(-1)![1]).toBe(100)
+})
+
+describe('stretches of work', () => {
+  const go = (win: Win, min: number, p: number, crew = { m: 1, n: 2, sessions: 1 }, fresh = true) =>
+    [...Array(min / 5).keys()].reduce((w, i) => step(w, w.t + 5, crew, see(i === min / 5 - 1 ? at(p) : null, fresh)).win!, win)
+  test('close at a reading, a quarter of an hour or more apart', () => {
+    const a = go(open(5), 10, 8)
+    expect(a.s).toEqual([0, 0, 0, 0, 0])
+    const b = go(a, 5, 11)
+    // 15 min, one conversation, two agents, 6 points: hours 0.25 and 0.5 over 0.25
+    expect(b.s.map(near)).toEqual([0.25, 0.5, 1, 6, 12])
+    expect(b.seg).toEqual([T + 15, 11, b.H, b.A])
+  })
+  test('the same number said again closes one too', () => {
+    expect(near(go(open(5), 15, 5).s[0])).toBe(0.25)
+    expect(go(open(5), 15, 5, undefined, false).s[0]).toBe(0)
+  })
+  test('none is kept once the limit is reached, and hours stop being paid for', () => {
+    const a = go(open(90), 15, 100)
+    const b = go(a, 30, 100)
+    expect(b.s).toEqual([0, 0, 0, 0, 0])
+    expect(near(b.Aa)).toBe(0.5)
+    expect(near(b.A)).toBe(1.5)
+    expect(b.full).toBe(T + 15)
+  })
+  test('time without agents is kept apart', () => {
+    const a = go(step(undefined, T, { m: 1, n: 0, sessions: 1 }, see(at(5))).win!, 30, 14, { m: 1, n: 0, sessions: 1 })
+    expect(a.alone.map(near)).toEqual([0.5, 9])
+    expect(go(open(5), 30, 14).alone).toEqual([0, 0])
+  })
+})
+
+describe('the forecast an hour before the reset', () => {
+  const cal: Cal = { r: 0, b0: 8, s: [0, 0, 0, 0, 0] }
+  const start = (p: number): Win => ({ ...open(0), t: T + 241, p, H: 4, Ha: 4, A: 6, Aa: 6 })
+  const hour = (p: number, end: number) => {
+    let win = step(start(p), T + 241, { m: 1, n: 2, sessions: 1 }, see(at(p)), cal).win!
+    for (let i = 246; i <= 296; i += 5) win = step(win, T + i, { m: 1, n: 2, sessions: 1 }, see(at(i === 296 ? end : p)), cal).win!
+    return rowOf({ win: advance(win, T + 300), early: false }, 'log')
+  }
+  test('its error is told by the hours that were worked', () => {
+    // 80 in 4 + 6 hours at 8: right on the price; 55 min of 24 an hour are 22
+    const [off, f] = hour(80, 95).slice(12, 14)
+    expect(near(f!)).toBe(22)
+    expect(near(off!)).toBe(-7)
+  })
+  test('running into the limit as foretold says nothing of the error', () => {
+    expect(hour(80, 100).slice(12, 14)).toEqual([0, 0])
+  })
+  test('running into it unforetold does', () => {
+    const [off, f] = hour(70, 100).slice(12, 14)
+    expect(f! > 1 && off! > 0).toBe(true)
   })
 })
 
@@ -83,15 +129,22 @@ describe('the row of a window', () => {
     expect(rowOf({ win: full, early: false }, 'log')[5]).toBe(40)
   })
   test('marks', () => {
-    const quiet: Win = { ...open(60), m: 0, n: 0, hour: [T + 240, 60, 3, 4], H: 3, A: 4, at: T + 290 }
-    expect(rowOf({ win: quiet, early: false }, 'log').at(-1)).toBe(QUIET)
-    expect(rowOf({ win: { ...quiet, H: 3.5 }, early: true }, 'log').at(-1)).toBe(EARLY)
-    expect(rowOf({ win: { ...quiet, H: 3.5, at: T + 100 }, early: false }, 'log').at(-1)).toBe(STALE)
+    const quiet: Win = { ...open(60), m: 0, n: 0, hour: [T + 240, 60, 3, 4, 0, 0], H: 3, A: 4, at: T + 290 }
+    expect(rowOf({ win: quiet, early: false }, 'log')[10]).toBe(QUIET)
+    expect(rowOf({ win: { ...quiet, H: 3.5 }, early: true }, 'log')[10]).toBe(EARLY)
+    expect(rowOf({ win: { ...quiet, H: 3.5, at: T + 100 }, early: false }, 'log')[10]).toBe(STALE)
   })
   test('weekly points spent', () => {
     const a = step(undefined, T, NONE, see(at(1), true, { r: T + 5000, p: 30 })).win!
     const b = step(a, T + 100, NONE, see(at(50), true, { r: T + 5000, p: 36 })).win!
     expect(rowOf({ win: b, early: false }, 'log').slice(2, 4)).toEqual([36, 6])
+    const c = step(b, T + 200, NONE, see(at(60), true, { r: T + 5000 + WEEK, p: 2 })).win!
+    expect(rowOf({ win: c, early: false }, 'log').slice(2, 4)).toEqual([2, 8])
+  })
+  test('the goal is found again when another week begins', () => {
+    const a = { ...step(undefined, T, NONE, see(at(1), true, { r: T + 5000, p: 30 })).win!, goal: 50 }
+    expect(step(a, T + 5, NONE, see(at(2), true, { r: T + 5000, p: 31 })).win!.goal).toBe(50)
+    expect(step(a, T + 5, NONE, see(at(2), true, { r: T + 5000 + WEEK, p: 0 })).win!.goal).toBe(-1)
   })
 })
 
@@ -113,11 +166,10 @@ describe('history', () => {
     let now = T
     for (let i = 0; i < 3 * 1752; i++) {
       now = T + i * WINDOW
-      h = record(h, [now, 91.5, 100, 12.5, 2, 137, 14.87, 34.99, 7, 12, 7], now) ?? h
+      h = record(h, [now, 91.5, 100, 12.5, 2, 137, 14.87, 34.99, 7, 12, 7, 45.25, -10.25, 31.25, 12], now) ?? h
       h = recordWeek(h, { r: Math.ceil(now / WEEK) * WEEK, p: 97.5 }) ?? h
     }
     const win = open(0)
-    win.pts = Array.from({ length: MAX_POINTS }, (_, i) => [T + i + 0.25, 50.5, 12.25, 31.75])
     expect(h!.rows.every(x => x[0] >= now - KEEP)).toBe(true)
     const windows = h!.rows.length + h!.weeks.reduce((s, x) => s + x[1], 0)
     expect(h!.weeks.length).toBeLessThanOrEqual(104)
@@ -130,6 +182,7 @@ test('broken storage is not taken for a journal', () => {
   for (const bad of [undefined, null, 7, 'x', [], {}, { rows: [[1]], weeks: [], resets: [] }]) {
     expect(isWin(bad)).toBe(false)
     expect(isHist(bad)).toBe(false)
+    expect(isCal(bad)).toBe(false)
   }
   expect(isWin(JSON.parse(JSON.stringify(open())))).toBe(true)
   expect(isHist(JSON.parse(JSON.stringify(record(undefined, row(T), T))))).toBe(true)
