@@ -23,11 +23,11 @@ function world(on: any, kept: Record<string, unknown> = {}) {
   })
   mock.store(on, kept)
   const w = {
-    clock, agents: [] as string[], limits: [] as unknown[], turns: 0, told: [] as any[],
+    clock, agents: [] as string[], still: [] as string[], limits: [] as unknown[], turns: 0, told: [] as any[],
     get: (k: string): any => held.get(k),
     keys: () => [...held.keys()],
   }
-  on('agent.list', () => ({ value: w.agents.map(id => ({ id, status: 'running' })) }))
+  on('agent.list', () => ({ value: [...w.agents.map(id => ({ id, status: 'running' })), ...w.still.map(id => ({ id, status: 'waiting' }))] }))
   on('session.usage', () => ({ value: { startedAt: START, context: {}, rateLimits: w.limits } }))
   on('command.register', () => ({ value: { command: 'rubato' } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
@@ -512,6 +512,7 @@ for (const [name, cfg] of [['nobody chose a mode', undefined], ['the choice is b
     expect((await agent()).deny).toBe(undefined)
     expect([seen.toasts.length, seen.line ?? '', w.turns]).toEqual([0, '', 0])
     expect(await say('')).toContain('Rubato: log (records only)')
+    expect(await say('')).not.toContain('fit now')
     expect(w.get('win').mode).toBe(0)
     await say('pause 10')
     expect(w.get('cfg').mode).toBe('log')
@@ -589,4 +590,28 @@ test('auto: with no prices yet ten calls at once stop at the ceiling', { options
   const { seen, agent } = await auto(any($), on, { cal: undefined }, [], { limits: limits(4, START + 3 * HOUR) })
   await Promise.all(Array.from({ length: 10 }, (_, i) => agent({ prompt: `p${i}` })))
   expect(seen.ran.length).toBe(3)
+})
+
+test('auto: a spent week holds the queue between two five-hour windows too', { options: { agents: 3 } }, async ($, on) => {
+  const { w, seen, agent } = await auto(any($), on, {}, [], { limits: limits(40, START + HOUR / 2, 99) })
+  expect(String((await agent({ prompt: 'p1' })).deny)).toContain('Not an error')
+  for (let i = 0; i < 40; i++) await w.clock.advance(MIN)
+  expect(seen.started.length).toBe(0)
+  expect(String((await agent({ prompt: 'p2' })).deny)).toContain('Not an error')
+})
+
+test('auto: a spent week that is only recorded holds too, until its reset', { options: { agents: 3 } }, async ($, on) => {
+  const hist = { rows: [], weeks: [], resets: [[START / MIN + 90, 99]] }
+  const { w, seen, agent } = await auto(any($), on, { hist }, [], { limits: [] })
+  expect(String((await agent({ prompt: 'p1' })).deny)).toContain('Not an error')
+  await w.clock.advance(50 * MIN)
+  expect(seen.started.length).toBe(0)
+  await w.clock.advance(50 * MIN)
+  expect((await agent({ prompt: 'p2' })).deny).toBe(undefined)
+})
+
+test('auto: agents that wait themselves count under the ceiling', { options: { agents: 2 } }, async ($, on) => {
+  const { w, agent } = await auto(any($), on, { cal: undefined }, ['a'], { limits: [] })
+  w.still = ['b']
+  expect(String((await agent()).deny)).toContain('Not an error')
 })

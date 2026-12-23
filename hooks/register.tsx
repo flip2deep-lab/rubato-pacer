@@ -241,8 +241,17 @@ function poke($: EngineInterface): void {
 const paused = (how: Cfg, now: number) => (how.until ?? 0) > now
 const free = (how: Cfg, now: number) => off || how.mode !== 'auto' || paused(how, now)
 
-/** Takes a place for one more agent: true when it may start. The ceiling is the person's own word and needs no
- * numbers; what fits the limit counts once it is known. */
+/** Whether the weekly stop is reached. Asked of the engine, not of `win`: between two five-hour windows there is
+ * none, and the week goes on. A session that was told nothing yet goes by what is recorded. */
+async function weekFull($: EngineInterface, now: number): Promise<boolean> {
+  const week = reading((await $.session.usage()).rateLimits, 'seven_day', now)
+  if (week !== null) return week.p >= set.week
+  const last = (await load($, 'hist', isHist))?.resets.at(-1)
+  return last !== undefined && now < last[0] && last[1] >= set.week
+}
+
+/** Takes a place for one more agent: true when it may start. The ceiling and the weekly stop are the person's own
+ * word and need no prices; what fits the five-hour limit counts once it is known. */
 function admit($: EngineInterface, now: number): Promise<boolean> {
   // One after another: ten calls in one message would all lose the race for a place, and all start.
   const one = gate.then(() => place($, now))
@@ -250,6 +259,7 @@ function admit($: EngineInterface, now: number): Promise<boolean> {
   return one
 }
 async function place($: EngineInterface, now: number): Promise<boolean> {
+  if (await weekFull($, now)) return false
   const own = await mine($)
   const { n } = await crew($, now, own)
   const v = await verdict($, now, n)
@@ -356,7 +366,7 @@ async function pump($: EngineInterface, all = false): Promise<number> {
  * there Claude would only queue them again, hour after hour. Else it is read with the next request. */
 async function ask($: EngineInterface, now: number, text: string): Promise<void> {
   const win = await load($, 'win', isWin)
-  const spent = win !== undefined && win.w !== null && now < win.w.r && win.w.p >= set.week
+  const spent = await weekFull($, now)
   if (!spent && asked !== (win?.r ?? 0)) {
     asked = win?.r ?? 0
     news.push(text)

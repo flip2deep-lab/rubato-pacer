@@ -34,8 +34,8 @@ export function status(v: View, w: Words): string {
     if (!x.know) lines.push(x.why === 'old' ? w.old : w.learning)
     else {
       if (x.goal > 0) lines.push(x.end > 100 ? w.full(span(x.full * 60, w)) : w.end(pct(x.end), String(Math.round(x.sure)), pct(x.goal)))
-      if (x.by === 'week') lines.push(x.goal > 0 ? w.low : w.spent)
-      if (x.by === 'talk') lines.push(w.talk)
+      if (x.by === 'week' && (x.goal > 0 || v.mode === 'auto')) lines.push(x.goal > 0 ? w.low : w.spent)
+      if (x.by === 'talk' && v.mode !== 'log') lines.push(w.talk)
     }
   }
   lines.push(w.agents(v.mine, v.total, v.sessions))

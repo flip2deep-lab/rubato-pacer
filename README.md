@@ -16,7 +16,9 @@ After installation Rubato only records. It advises or holds agents only after yo
 | `/rubato chart` | what was left at each reset |
 | `/rubato forget` | erases everything Rubato has stored |
 
-The mode is one for all sessions that share a settings folder. In `auto` the ceiling on agents (5 unless you change it) holds from the first minute; the usage limit is taken into account once ten points of a window were spent while Rubato watched. The queue lives in its session: closing the session loses it.
+The mode is one for all sessions that share a settings folder. In `auto` the ceiling on agents (5 unless you change it) and the weekly stop (98%) hold for the agents Rubato queues from the first minute; the five-hour limit is taken into account once ten points of a window were spent while Rubato watched. The queue lives in its session: closing the session loses it.
+
+**`auto` can start turns of its own**, which spend the limit: when a queued agent could not be started or waited over an hour. Near 95% it also asks Claude, inside the running turn, to save the work. `/rubato` shows how many turns it started. `log` and `manual` start none.
 
 ## Install
 
@@ -27,18 +29,19 @@ claude plugin marketplace add <folder or repository>
 claude plugin install rubato@rubato
 ```
 
-To remove it: `/rubato forget`, then `claude plugin uninstall rubato@rubato` and `claude plugin marketplace remove rubato`. A copy of the code stays in the plugin cache of Claude Code.
+To remove it: close the other sessions (an open one would write again), `/rubato forget` in the last one, then `claude plugin uninstall rubato@rubato` and `claude plugin marketplace remove rubato`. A copy of the code stays in the plugin cache of Claude Code.
 
 ## What it reads and stores
 
-- **Bash commands are observed after they end.** Rubato does not change or delay the call itself, but it reads the command and how long it took, to learn how the computer keeps up. This adds under a millisecond, 3 ms at worst.
+- **Bash commands are observed after they end.** Rubato does not change or delay the call itself, but it reads the command and how long it took, to learn how the computer keeps up.
+- The notices of finished background tasks are read for their number and outcome, passed on unchanged and not stored.
 - Of a command only a short hash of its kind and its usual duration are stored. The hash is not salted: somebody who has the file can guess common commands, such as `npm test`, from a word list.
-- Everything else stored is numbers. No prompts, paths, names or accounts. Nothing is sent anywhere.
-- One file in the settings folder of Claude Code, 64 KB at most (38 KB in a test with two years of windows).
+- Everything else stored is numbers and random session marks. No prompts, paths, names or accounts. Nothing is sent anywhere.
+- One file in the settings folder of Claude Code, meant to stay under 64 KB (under 46 KB in the tests). A value Rubato cannot read is set aside there, not deleted.
 
 ## Known limits
 
 - The percentage Claude Code reports may lag behind the work. Rubato does not correct for it.
 - Agents already running are never stopped, so a window can end above the goal.
-- Agents of workflows, agents with a name, and agents started by other agents are counted but never held.
-- Tested with Claude Code 2.1.355. The times above are from a test bench, not from live sessions.
+- Never held, so they can go over the ceiling: agents in the foreground, forks, remote agents, agents with a name, agents of workflows, of other agents and of other plugins, any run with `claude -p`, and what you let go with `run` or `pause`.
+- Tried with Claude Code 2.1.355, mostly on a test bench: live use is not proven yet.
