@@ -151,7 +151,7 @@ test('/rubato tells the state; forget erases it and stays silent', async ($, on)
 /** A window at 40 %, three hours left, every hour at 8: one agent fits. */
 const CAL = { r: 0, b0: 8, s: [0, 0, 0, 0, 0] }
 const MIN = 60_000
-async function auto($: any, on: any, kept: Record<string, unknown> = {}, first = ['a'], more: { surfaces?: string[]; isInteractive?: boolean; hang?: boolean } = {}) {
+async function auto($: any, on: any, kept: Record<string, unknown> = {}, first = ['a'], more: { surfaces?: string[]; isInteractive?: boolean; hang?: boolean; limits?: unknown[] } = {}) {
   const w = world(on, { cfg: { mode: 'auto' }, cal: CAL, ...kept })
   const seen = { ran: [] as any[], started: [] as any[], told: w.told, toasts: [] as string[], line: '', notes: [] as any[], answer: { result: { status: 'async_launched', agentId: 'q' } } as any }
   on('tool.call', (_: any, e: any) => { seen.ran.push(e); return { result: {} } })
@@ -163,7 +163,7 @@ async function auto($: any, on: any, kept: Record<string, unknown> = {}, first =
   on('ui.toast', (_: any, e: any) => { seen.toasts.push(e.text); return { value: undefined } })
   on('ui.status', (_: any, e: any) => { seen.line = e.text; return { value: undefined } })
   on('session.append', (_: any, e: any, next: any) => { seen.notes.push(e); return next(e) })
-  w.limits = limits(40, START + 3 * HOUR)
+  w.limits = more.limits ?? limits(40, START + 3 * HOUR)
   w.agents = first
   await $.session.start({ ...START_SESSION, isInteractive: more.isInteractive ?? true })
   await w.clock.advance(2_000)
@@ -501,3 +501,67 @@ test('auto: agents that wait for a permission take their places', async ($, on) 
   }
   expect(seen.started.length).toBe(1)
 })
+
+for (const [name, cfg] of [['nobody chose a mode', undefined], ['the choice is broken', { mode: 'fast' }]] as const) {
+  test(`${name}: Rubato only records`, async ($, on) => {
+    const { w, seen, measure, agent, say } = await auto(any($), on, { cfg }, ['a', 'b', 'c'])
+    for (let i = 0; i < 20; i++) {
+      await measure()
+      await w.clock.advance(MIN)
+    }
+    expect((await agent()).deny).toBe(undefined)
+    expect([seen.toasts.length, seen.line ?? '', w.turns]).toEqual([0, '', 0])
+    expect(await say('')).toContain('Rubato: log (records only)')
+    expect(w.get('win').mode).toBe(0)
+    await say('pause 10')
+    expect(w.get('cfg').mode).toBe('log')
+  })
+}
+
+/** A whole window in steps of two minutes: Claude always has a task more, agents run 5 to 40 minutes. */
+for (const [price, own] of [[2.5, 3], [5, 4], [12, 6]] as const) {
+  test(`auto: a window at ${price}% an agent-hour lands near the goal and loses no task`, { options: { agents: 12 } }, async ($, on) => {
+    const { w, seen } = await auto(any($), on, { cal: { r: 0, b0: 5, s: [0, 0, 0, 0, 0] } }, [], { limits: limits(0, START + 5 * HOUR) })
+    const reset = START + 5 * HOUR
+    let dice = 7
+    const roll = (n: number) => (dice = (dice * 16807) % 2147483647) % n
+    let used = 0, asked = 0, most = 0, ran = 0, started = 0
+    let running: number[] = []
+    const queued = () => asked - seen.ran.length - seen.started.length
+    // Whatever began since: it is counted, and told of as the engine does.
+    const begun = async () => {
+      for (; ran < seen.ran.length; ran++) running.push(5 + roll(36))
+      for (; started < seen.started.length; started++) running.push(5 + roll(36))
+      w.agents = running.map((_, i) => `a${i}`)
+    }
+    await any($).turn.start({ text: '', turnId: 't' })
+    for (let t = 0; t < 298 && used < 100; t += 2) {
+      if (queued() < 3) {
+        for (let k = roll(3); k >= 0; k--) {
+          const id = asked++
+          await any($).tool.call({ tool: 'Agent', description: `t${id}`, prompt: `p${id}`, subagent_type: 'x' })
+          if (seen.ran.length > ran) {
+            await begun()
+            await any($).agent.spawn({ prompt: `p${id}`, description: `t${id}`, subagentType: 'x' })
+          }
+        }
+      }
+      w.limits = limits(Math.floor(used), reset)
+      await any($).session.measure({ context: {}, rateLimits: w.limits, changed: ['rateLimits'] })
+      await w.clock.advance(2 * MIN)
+      await begun()
+      most = Math.max(most, running.length)
+      used += (own + price * running.length) / 30
+      running = running.map(x => x - 2).filter(x => x > 0)
+      w.agents = running.map((_, i) => `a${i}`)
+    }
+    const told = [...seen.told, ...seen.notes].map(x => JSON.stringify(x)).join(' ')
+    const waits = (await any($).command.run({ command: 'rubato', args: '' })).text as string
+    // Read last: /rubato looks too, and may start one more.
+    const ids = [...seen.ran.map(x => x.description), ...seen.started.map(x => x.input.description)]
+    expect(new Set(ids).size).toBe(ids.length)
+    const lost = Array.from({ length: asked }, (_, i) => `t${i}`).filter(x => !ids.includes(x) && !told.includes(`\\"${x}\\"`) && !waits.includes(`. ${x} (`))
+    expect(lost).toEqual([])
+    expect([used > 80, used < 97, most <= 12, asked > 10]).toEqual([true, true, true, true])
+  })
+}

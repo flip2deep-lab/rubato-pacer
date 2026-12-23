@@ -72,7 +72,9 @@ let said: Advice = 'fine'
 let spoke = 0
 
 const minutes = async ($: EngineInterface) => (await $.clock.now()) / 60_000
-const settings = async ($: EngineInterface): Promise<Cfg> => (await load($, 'cfg', isCfg)) ?? { mode: 'manual' }
+/** Until somebody chooses, and when the choice is lost: only watch. */
+const FIRST: Mode = 'log'
+const settings = async ($: EngineInterface): Promise<Cfg> => (await load($, 'cfg', isCfg)) ?? { mode: FIRST }
 
 async function mine($: EngineInterface): Promise<{ m: number; n: number; still: number }> {
   const list = await $.agent.list()
@@ -530,7 +532,7 @@ export const register: Register = (on, options) => {
     }
     if (word === 'pause') {
       const long = between(more === '' ? undefined : Number(more), 1, 1440, 60)
-      await swap($, 'cfg', isCfg, old => ({ mode: old?.mode ?? 'manual', until: now + long }))
+      await swap($, 'cfg', isCfg, old => ({ mode: old?.mode ?? FIRST, until: now + long }))
       void queue($)
       return { text: w.setPause(span(long, w)) }
     }
