@@ -35,6 +35,9 @@ export const plain = (e: Record<string, unknown>) =>
 export const QUEUED =
   'Not an error. Rubato queued this agent to keep the usage limit on pace and will start it itself, unchanged, when there is room. ' +
   'Do not call Agent again for this task and do not do the task yourself. Its report arrives as a normal task notification. Go on with other work, or end your turn.'
+export const TWIN =
+  'Not an error. Rubato already holds exactly this call: it runs once and reports once, so do not wait for a second report. ' +
+  'If you meant two independent agents, call again with a different description for each.'
 const list = (all: Held[]) => all.map(x => `"${x.what}"`).join(', ')
 export const tooLong = (all: Held[]) =>
   `Rubato: these queued agents waited over ${PATIENCE} minutes for room and were not started: ${list(all)}. They are off the queue. Decide whether each is still needed; if so, call Agent again.`

@@ -10,7 +10,7 @@ import type { Advice, Verdict } from './judge'
 import { goal, learn, plain as firstPrice } from './pace'
 import { SPAN, against, ended, isLoad, kindOf, note, strained, stuck, sum, teach, worth } from './load'
 import type { Away, Ran } from './load'
-import { QUEUED, PATIENCE, almost, bare, dropped, failed, give, isPlaces, plain, take, tooLong } from './queue'
+import { QUEUED, TWIN, PATIENCE, almost, bare, dropped, failed, give, isPlaces, plain, take, tooLong } from './queue'
 import { HEARTBEAT, MIXED, MODES, SILENT, TARGET, isBeat, isCal, isHist, isWin } from './shape'
 import type { Limit, Mode, Settings } from './shape'
 import { load, swap } from './store'
@@ -48,6 +48,8 @@ let tail: Promise<unknown> = Promise.resolve()
 // auto
 let held: Held[] = []
 let pumping = false
+/** Agents asked for by `start` and not answered yet: a question of permission may stand in the way. */
+let starting = 0
 let ticking = false
 let did: [number, number, number, number] = [0, 0, 0, 0]
 let news: string[] = []
@@ -250,7 +252,7 @@ async function place($: EngineInterface, now: number): Promise<boolean> {
   const v = await verdict($, now, n)
   // Nothing to go by: a new call passes, the queue still keeps under the ceiling.
   if (!v.know && held.length === 0) return true
-  const room = Math.min(v.know ? v.can - n : Infinity, set.agents - n - own.still)
+  const room = Math.min(v.know ? v.can - n : Infinity, set.agents - n - own.still) - starting
   const { id } = await read($, me)
   let full = false
   await swap($, 'slot', isPlaces, old => {
@@ -269,16 +271,16 @@ async function seat($: EngineInterface): Promise<void> {
 }
 
 /** Whether this call waits. */
-async function hold($: EngineInterface, e: Record<string, unknown>): Promise<boolean> {
+async function hold($: EngineInterface, e: Record<string, unknown>): Promise<string | false> {
   const now = await minutes($)
   if (free(await settings($), now) || !(await $.agent.limits()).isBackgroundEnabled) return false
   // A `-p` run ends with its turn: what waits there would never start.
   if (headless && (await $.session.surfaces()).length === 0) return false
+  // The very same call waits once, and Claude is told so: it must not wait for two reports.
+  if (held.some(x => JSON.stringify(x.input) === JSON.stringify(bare(e)))) return TWIN
   // Whoever came first goes first.
   if (held.length === 0 && (await admit($, now))) return false
   const what = String(e.description ?? '')
-  // Asked again for what waits already: once is enough.
-  if (held.some(x => x.what === what && x.input.prompt === e.prompt)) return true
   const one = { what, t: now, input: bare(e) }
   $.ui.toast(w.held(what))
   poke($)
@@ -286,11 +288,12 @@ async function hold($: EngineInterface, e: Record<string, unknown>): Promise<boo
   held.push(one)
   did[0] += 1
   await keep($)
-  return true
+  return QUEUED
 }
 
 /** Starts a waiting agent as Claude's own call: the same rules and questions of permission apply. */
 async function start($: EngineInterface, x: Held): Promise<void> {
+  starting += 1
   try {
     const ran = await $.agent.call({ tool: 'Agent', input: x.input })
     const why = ran.deny ?? (ran.isError ? String(ran.text ?? '') : undefined)
@@ -302,6 +305,8 @@ async function start($: EngineInterface, x: Held): Promise<void> {
     news.push(failed(x, why))
   } catch (error) {
     news.push(failed(x, String(error)))
+  } finally {
+    starting -= 1
   }
   did[3] += 1
   $.ui.toast(w.failed(x.what))
@@ -471,7 +476,8 @@ export const register: Register = (on, options) => {
   on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
     // Only the conversation's own new background agents wait; a plugin's call, Rubato's too, passes.
     const own = e.agentId === undefined && next.origin.plugin === 'engine' && plain(e)
-    if (own && (await hold($, e).catch(() => false))) return { deny: QUEUED }
+    const why = own ? await hold($, e).catch(() => false as const) : false
+    if (why !== false) return { deny: why }
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -483,7 +489,7 @@ export const register: Register = (on, options) => {
       const agent = e.agent_id !== undefined
       if (kind === undefined) return next(e)
       if (typeof id === 'string') {
-        if (away.size < 100) away.set(id, { t: await minutes($), kind, agent })
+        if (!agent && away.size < 100) away.set(id, { t: await minutes($), kind, agent })
       } else finished(await minutes($), (e.duration_ms ?? 0) / 1000, kind, agent)
     }
     return next(e)

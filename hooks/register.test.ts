@@ -466,3 +466,38 @@ test('forget stays silent when an agent starts after it', async ($, on) => {
   await w.clock.advance(HOUR)
   expect(w.keys()).toEqual([])
 })
+
+test('a background command of an agent is not followed: its end may never be told here', async ($, on) => {
+  const kinds = ['npm test', 'make all'].map((c, i) => [kindOf(c)!, 60, 9, 0, START / MIN + i])
+  const { w, measure } = await auto(any($), on, { cfg: { mode: 'log' }, cmd: { k: kinds, log: [] } })
+  for (const [i, command] of ['npm test', 'make all', 'npm test'].entries()) {
+    await any($).classic.PostToolUse({
+      hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command, run_in_background: true },
+      tool_response: { backgroundTaskId: `b${i}` }, tool_use_id: `u${i}`, agent_id: 'a', duration_ms: 20,
+    })
+  }
+  for (let i = 0; i < 14; i++) {
+    await w.clock.advance(5 * MIN)
+    await measure()
+  }
+  expect(w.get('cmd').log).toEqual([])
+})
+
+test('auto: one task for two models is two agents; the very same call is told to be a twin', async ($, on) => {
+  const { agent, say } = await auto(any($), on)
+  await agent({ model: 'opus' })
+  expect(String((await agent({ model: 'sonnet' })).deny)).toContain('will start it itself')
+  expect(String((await agent({ model: 'opus' })).deny)).toContain('do not wait for a second report')
+  expect(await say('')).toContain('Waiting: 2')
+})
+
+test('auto: agents that wait for a permission take their places', async ($, on) => {
+  const { w, seen, measure, agent } = await auto(any($), on, {}, ['a'], { hang: true })
+  for (let i = 0; i < 4; i++) await agent({ prompt: `p${i}` })
+  w.agents = []
+  for (let i = 0; i < 6; i++) {
+    await measure()
+    await w.clock.advance(2 * MIN)
+  }
+  expect(seen.started.length).toBe(1)
+})
