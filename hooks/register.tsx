@@ -8,6 +8,8 @@ import type { Crew } from './journal'
 import { advise, judge } from './judge'
 import type { Advice, Verdict } from './judge'
 import { goal, learn, plain as firstPrice } from './pace'
+import { SPAN, against, isLoad, kindOf, note, strained, sum, teach, worth } from './load'
+import type { Ran } from './load'
 import { QUEUED, PATIENCE, almost, bare, dropped, failed, give, isPlaces, plain, take, tooLong } from './queue'
 import type { Held } from './queue'
 import { HEARTBEAT, MODES, SILENT, TARGET, isBeat, isCal, isHist, isWin } from './shape'
@@ -48,6 +50,11 @@ let did: [number, number, number] = [0, 0, 0]
 let news: string[] = []
 let woke = 0
 let warned = 0
+// how the computer keeps up
+let ran: Ran[] = []
+let fresh = 0
+let worked: [number, number][] = []
+let noted = 0
 // manual
 let last: Advice = 'unknown'
 let said: Advice = 'fine'
@@ -133,7 +140,29 @@ async function look($: EngineInterface, limits: readonly Limit[], fresh: boolean
     }
     break
   }
+  await weigh($, now, (await mine($)).n)
   await show($, how, now, all.n)
+}
+
+/** Every half hour with commands in it: what was usual, and how far from it this one was. */
+async function weigh($: EngineInterface, now: number, n: number): Promise<void> {
+  worked = [...worked.filter(x => now - x[0] < SPAN), [now, n]]
+  // The first half hour is waited for: one command alone would be learned before it is weighed.
+  if (noted === 0) noted = now
+  if (fresh === 0 || now - noted < SPAN) return
+  noted = now
+  const agents = worked.slice(1).reduce((s, [t], i) => s + (worked[i]![1] * Math.min(SILENT, t - worked[i]![0])) / 60, 0)
+  const late = ran.slice(-fresh)
+  fresh = 0
+  await swap($, 'cmd', isLoad, old => {
+    const kinds = old?.k ?? []
+    ran = ran.map(x => (x.x === 0 ? { ...x, x: against(kinds, x.kind, x.s) } : x)).filter(x => now - x.t < SPAN)
+    const x = sum(ran, now, agents)
+    return {
+      k: strained(x) ? kinds : late.reduce((k, c) => teach(k, c.kind, c.s, now), kinds),
+      log: x === undefined ? (old?.log ?? []) : note(old?.log ?? [], now, x),
+    }
+  })
 }
 
 /** The line under the prompt, and in `manual` a word when the advice changes and stays. */
@@ -356,11 +385,26 @@ export const register: Register = (on, options) => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
+  on('classic.PostToolUse', async ($, e, next) => {
+    const s = (e.duration_ms ?? 0) / 1000
+    const command = (e.tool_input as { command?: unknown } | null)?.command
+    if (!off && e.tool_name === 'Bash' && typeof command === 'string' && worth(s)) {
+      const kind = kindOf(command)
+      if (kind !== undefined && ran.length < 500) {
+        ran.push({ t: await minutes($), s, kind, x: 0, agent: e.agent_id !== undefined })
+        fresh += 1
+      }
+    }
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   on('command.run', { command: 'rubato' }, async ($, e) => {
     const [word = '', more = ''] = e.args.trim().split(/\s+/)
     const now = await minutes($)
     if (word === 'forget') {
       off = true
+      ran = []
+      fresh = 0
       await tail
       const all = held.length
       await pump($, true)

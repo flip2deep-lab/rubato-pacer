@@ -1,5 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import { kindOf } from './load'
+
 const START = Date.UTC(2030, 0, 7, 9)
 const iso = (ms: number) => new Date(ms).toISOString()
 const HOUR = 3_600_000
@@ -153,6 +155,7 @@ async function auto($: any, on: any, kept: Record<string, unknown> = {}, first =
   const w = world(on, { cfg: { mode: 'auto' }, cal: CAL, ...kept })
   const seen = { ran: [] as any[], started: [] as any[], told: w.told, toasts: [] as string[], line: '', notes: [] as any[], answer: { result: { status: 'async_launched', agentId: 'q' } } as any }
   on('tool.call', (_: any, e: any) => { seen.ran.push(e); return { result: {} } })
+  on('classic.PostToolUse', () => ({}))
   on('agent.limits', () => ({ value: { concurrent: 64, depth: 3, isBackgroundEnabled: true } }))
   on('agent.call', (_: any, e: any) => { seen.started.push(e); w.agents.push('q'); return { value: seen.answer } })
   on('ui.toast', (_: any, e: any) => { seen.toasts.push(e.text); return { value: undefined } })
@@ -304,4 +307,24 @@ test('manual: advice comes after two equal looks, once, and starts no turn', asy
 test('the settings are read, and the language with them', { options: { language: 'ru', agents: 0 } }, async ($, on) => {
   const { say } = await auto(any($), on, {}, [])
   expect(await say('')).toContain('Помещается сейчас: 0')
+})
+
+test('commands of agents are weighed every half hour, and their text is not kept', async ($, on) => {
+  const kinds = ['npm test', 'make all'].map((c, i) => [kindOf(c)!, 60, 9, 0, START / MIN + i])
+  const { w, measure } = await auto(any($), on, { cfg: { mode: 'log' }, cmd: { k: kinds, log: [] } })
+  for (let i = 0; i < 7; i++) {
+    await any($).classic.PostToolUse({
+      hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: i % 2 ? 'npm test -- secret' : 'cd /x && make all' },
+      tool_response: {}, tool_use_id: `u${i}`, agent_id: 'a', duration_ms: 240_000,
+    })
+    await w.clock.advance(5 * MIN)
+    await measure()
+  }
+  const { log, k } = w.get('cmd')
+  expect(log.length).toBe(1)
+  expect(log[0][1]).toBe(4)
+  expect(log[0][2] >= 0.6).toBe(true)
+  // Crawling is not learned as usual.
+  expect(k.every((x: number[]) => x[1] === 60)).toBe(true)
+  expect(JSON.stringify([...w.keys()].map(x => w.get(x))).includes('secret')).toBe(false)
 })
