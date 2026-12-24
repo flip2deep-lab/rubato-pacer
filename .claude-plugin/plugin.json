@@ -1,11 +1,13 @@
 {
   "name": "rubato",
+  "displayName": "Rubato",
   "version": "0.2.0",
   "description": "Experimental. Paces background agents so the five-hour usage limit is neither exhausted early nor left unused",
   "author": {
     "name": "Rubato contributors"
   },
   "license": "MIT",
+  "keywords": ["agents", "usage-limit", "pacing", "queue"],
   "types": "./types/index.d.ts",
   "userConfig": {
     "target": {
