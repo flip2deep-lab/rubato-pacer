@@ -82,6 +82,10 @@ let said: Told = 'fine'
 let still: Flat | undefined
 /** Since when there is room and nobody at work, or 0. */
 let idle = 0
+/** The reset of the last window this session saw running. */
+let past = 0
+/** The reminder last handed to Claude, until a turn begins with it. */
+let nudged = ''
 let spoke = 0
 
 const minutes = async ($: EngineInterface) => (await $.clock.now()) / 60_000
@@ -238,8 +242,11 @@ async function doubts($: EngineInterface, mode: Mode, now: number, v: Verdict, n
 
 /** The plan's tasks as its file has them now; undefined when it cannot be read. */
 async function readPlan($: EngineInterface, path: string): Promise<ReturnType<typeof tasks> | undefined> {
+  // A read that never answers must hold neither the looks nor the command.
+  const late = new Promise<undefined>(done => $.clock.after(2_000, () => done(undefined)))
   try {
-    return tasks(await $.fs.read(path))
+    const text = await Promise.race([$.fs.read(path), late])
+    return text === undefined ? undefined : tasks(text)
   } catch {
     return undefined
   }
@@ -247,7 +254,7 @@ async function readPlan($: EngineInterface, path: string): Promise<ReturnType<ty
 
 /** A word when the session stands although the limit has room and the agreed plan has open tasks. It starts
  * nothing: the person is told, and in `auto` Claude inside a turn that runs anyway. */
-async function remind($: EngineInterface, how: Cfg, now: number, free: boolean): Promise<void> {
+async function remind($: EngineInterface, how: Cfg, now: number, free: boolean, reset: number): Promise<void> {
   const plan = await read($, agreed)
   if (!free || plan.path === '') {
     idle = 0
@@ -263,13 +270,20 @@ async function remind($: EngineInterface, how: Cfg, now: number, free: boolean):
     await update($, agreed, x => ({ ...x, asked: true, at: now }))
     return $.ui.toast(w.planChanged)
   }
+  if (file.open === 0) return
   // The same plan, as far done, in the same window: nothing new to say.
-  const said = `${file.open} ${(await known($, now))?.r}`
-  if (file.open === 0 || said === plan.said) return
-  await update($, agreed, x => ({ ...x, asked: false, said, at: now }))
+  const said = reset > 0 ? `after ${reset}` : `${file.open} ${past}`
+  if (said === plan.said) return
+  // The word given after the reset, before any reading, was the new window's word.
+  const first = reset === 0 && plan.said.startsWith('after ')
+  await update($, agreed, x => ({ ...x, asked: false, said, at: first ? x.at : now }))
+  if (first) return
+  if (reset > 0) return $.ui.toast(w.planReset(file.open))
   $.ui.toast(w.planWaits(file.open))
   if (how.mode === 'auto' && (await read($, me)).busy) {
-    void $.prompt.submit({ text: nudge(file.open, plan.path), wait: false }).catch(() => undefined)
+    // In the last step of a turn it may begin the next one: `turn.start` tells.
+    nudged = nudge(file.open, plan.path)
+    void $.prompt.submit({ text: nudged, wait: false }).catch(() => undefined)
   }
 }
 
@@ -280,11 +294,13 @@ async function name($: EngineInterface, path: string): Promise<string> {
     return w.planOff
   }
   if (path === '') return (await told($)) ?? w.planNone
-  const x = await readPlan($, path)
+  // Once and for all: the session may change its directory, and the plan is this file.
+  const full = /^([a-z]:)?[\\/]/i.test(path) ? path : `${await $.session.cwd()}/${path}`
+  const x = await readPlan($, full)
   if (x === undefined) return w.planUnread
   if (x.items === 0) return w.planEmpty
   // The half hour since the last word is kept.
-  await update($, agreed, old => ({ path, hash: x.hash, asked: false, said: '', at: old.at }))
+  await update($, agreed, old => ({ path: full, hash: x.hash, asked: false, said: '', at: old.at }))
   return w.planAgreed(x.open, x.items)
 }
 
@@ -304,7 +320,10 @@ async function show($: EngineInterface, how: Cfg, now: number, n: number, own: {
   }
   const { parked } = own
   const v = await verdict($, now, n)
-  still = flat(still, await known($, now), n, now)
+  const win = await known($, now)
+  still = flat(still, win, n, now)
+  const running = win !== undefined && now < win.r
+  if (running) past = win.r
   const { hold, stuck } = await doubts($, how.mode, now, v, n, parked)
   const why = hold === null ? '' : reason(hold, parked, w)
   const text = line(v, n, held.length, w)
@@ -326,8 +345,12 @@ async function show($: EngineInterface, how: Cfg, now: number, n: number, own: {
     }
   }
   last = kind
-  const nobody = own.n === 0 && own.still === 0 && held.length === 0 && !paused(how, now)
-  await remind($, how, now, nobody && v.know && v.can > n && hold === null && stuck === 0)
+  // Nobody is reminded over a question they have not answered.
+  const nobody = own.n === 0 && own.still === 0 && held.length === 0 && !paused(how, now) && !waiting
+  const room = v.know && v.can > n && hold === null && stuck === 0
+  // Past the reset with no reading of the new window yet, the limit is free unless the week is spent.
+  const reset = !running && past > 0 && now >= past && !(await weekFull($, now)) ? past : 0
+  await remind($, how, now, nobody && (room || reset > 0), reset)
 }
 
 /** Looks run one after another; a failed one is dropped, and the next starts clean. */
@@ -576,6 +599,11 @@ export const register: Register = (on, options) => {
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
+      if (nudged !== '' && e.text.includes(nudged)) {
+        nudged = ''
+        did[2] += 1
+        woke = await minutes($)
+      }
       await update($, me, x => ({ ...x, busy: true }))
       poke($)
     }

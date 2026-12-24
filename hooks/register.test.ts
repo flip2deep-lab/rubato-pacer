@@ -687,9 +687,9 @@ for (const [name, day, holds] of [['its own account', 7, true], ['another accoun
 }
 
 /** `manual`, the reset `reset` minutes after the start; `at` says the percent again. */
-async function manual($: any, on: any, reset: number, agents: string[], kept: Record<string, unknown> = {}) {
+async function manual($: any, on: any, reset: number, agents: string[], kept: Record<string, unknown> = {}, more: { hang?: boolean } = {}) {
   const end = START + reset * MIN
-  const x = await auto($, on, { cfg: { mode: 'manual' }, ...kept }, agents, { limits: limits(40, end) })
+  const x = await auto($, on, { cfg: { mode: 'manual' }, ...kept }, agents, { ...more, limits: limits(40, end) })
   const at = async (p = 40) => {
     x.w.limits = limits(p, end)
     await $.session.measure({ context: {}, rateLimits: x.w.limits, changed: ['rateLimits'] })
@@ -903,13 +903,16 @@ for (const [name, log, learned] of [
 
 const PLAN = '- [ ] parse the input\n- [x] draw the chart\n- [ ] write the note\n'
 /** A session with room and nobody at work, and a plan file it can be told of. */
-async function planned($: any, on: any, how: { mode?: string; reset?: number; agents?: string[]; agree?: boolean; kept?: Record<string, unknown> } = {}) {
-  const file = { text: PLAN as string | null }
-  on('fs.read', () => {
+async function planned($: any, on: any, how: { mode?: string; reset?: number; agents?: string[]; agree?: boolean; kept?: Record<string, unknown>; hang?: boolean } = {}) {
+  const file = { text: PLAN as string | null, stuck: false, cwd: '/work', paths: [] as string[] }
+  on('session.cwd', () => ({ value: file.cwd }))
+  on('fs.read', (_: any, e: any) => {
+    file.paths.push(e.path)
+    if (file.stuck) return new Promise(() => {})
     if (file.text === null) throw new Error('missing')
     return { value: file.text }
   })
-  const x = await manual($, on, how.reset ?? 180, how.agents ?? [], { cfg: { mode: how.mode ?? 'manual' }, ...how.kept })
+  const x = await manual($, on, how.reset ?? 180, how.agents ?? [], { cfg: { mode: how.mode ?? 'manual' }, ...how.kept }, { hang: how.hang })
   if (how.agree !== false) await x.say('plan docs/my plan.md')
   const told = () => x.seen.toasts.filter((t: string) => t.includes('agreed plan'))
   return { ...x, file, told }
@@ -1014,4 +1017,109 @@ test('auto: between turns only the person is reminded', async ($, on) => {
   await pass(12)
   expect(told().length).toBe(1)
   expect(w.turns).toBe(0)
+})
+
+test('the plan is the file that was named, wherever the session goes after', async ($, on) => {
+  const { file, pass } = await planned(any($), on)
+  file.cwd = '/elsewhere'
+  await pass(10)
+  expect([...new Set(file.paths)]).toEqual(['/work/docs/my plan.md'])
+})
+
+test('manual: nothing about the plan goes to Claude, in a running turn neither', async ($, on) => {
+  const { pass, w, told } = await planned(any($), on)
+  await any($).turn.start({ text: '', turnId: 't1' })
+  await pass(12)
+  expect(told().length).toBe(1)
+  expect(w.told).toEqual([])
+})
+
+test('forget lets the plan go', async ($, on) => {
+  const { say, pass, told } = await planned(any($), on)
+  await say('forget')
+  expect(await say('plan')).toContain('No agreed plan')
+  await say('manual')
+  await pass(12)
+  expect(told()).toEqual([])
+})
+
+test('auto: no reminder while an agent is in the queue', async ($, on) => {
+  const x = await planned(any($), on, { mode: 'auto', agents: ['a'], hang: true })
+  await x.agent()
+  await x.agent({ description: 'second' })
+  x.w.agents = []
+  await x.pass(20)
+  expect(x.seen.started.length).toBe(1)
+  expect(await x.say('')).toContain('second')
+  expect(x.told()).toEqual([])
+})
+
+test('no reminder while an agent of another session may be stuck', async ($, on) => {
+  const beat = { t: START / MIN + 1000, m: 0, n: 1 }
+  const x = await planned(any($), on, { reset: 100, agree: false, kept: { 's:other': beat } })
+  await x.pass(20)
+  expect(x.seen.line).toContain('stuck')
+  await x.say('plan p.md')
+  await x.pass(12)
+  expect(x.told()).toEqual([])
+})
+
+test('a plan file that never answers holds neither the looks nor /rubato', async ($, on) => {
+  const x = await planned(any($), on)
+  x.file.stuck = true
+  await x.pass(12)
+  await x.pass(3, () => 44)
+  expect(x.w.get('win').p).toBe(44)
+  const asked = x.say('')
+  await x.w.clock.advance(MIN)
+  expect(await asked).toContain('Cannot read the plan file')
+})
+
+test('no reminder while the session waits for the person', async ($, on) => {
+  const { pass, told } = await planned(any($), on)
+  await any($).session.state({ status: 'waiting' })
+  await pass(20)
+  expect(told()).toEqual([])
+})
+
+test('after the reset an idle session is reminded once, with no reading yet', async ($, on) => {
+  const { pass, told, w } = await planned(any($), on, { reset: 60 })
+  await pass(12)
+  expect(told().length).toBe(1)
+  await pass(70)
+  expect(told().length).toBe(2)
+  expect(told()[1]).toContain('no new reading')
+  await pass(90)
+  expect(told().length).toBe(2)
+  // The first reading of the new window brings nothing new.
+  for (let i = 0; i < 40; i++) {
+    w.limits = limits(1, START + 480 * MIN)
+    await w.clock.advance(MIN)
+    await any($).session.measure({ context: {}, rateLimits: w.limits, changed: ['rateLimits'] })
+  }
+  expect(told().length).toBe(2)
+  expect(w.turns).toBe(0)
+})
+
+test('after the reset a spent week keeps silent', async ($, on) => {
+  const { told, w } = await planned(any($), on, { reset: 60 })
+  w.limits = limits(40, START + 60 * MIN, 99)
+  for (let i = 0; i < 100; i++) {
+    await w.clock.advance(MIN)
+    await any($).session.measure({ context: {}, rateLimits: w.limits, changed: ['rateLimits'] })
+  }
+  expect(told()).toEqual([])
+})
+
+test('auto: a reminder that opens a turn of its own is counted', async ($, on) => {
+  const { pass, w } = await planned(any($), on, { mode: 'auto' })
+  await any($).turn.start({ text: '', turnId: 't1' })
+  await pass(12)
+  await any($).turn.complete({ turnId: 't1', reason: 'answer', answer: '' })
+  await any($).turn.start({ text: 'what the person typed', turnId: 't2' })
+  await pass(2)
+  expect(w.get('win').did[2]).toBe(0)
+  await any($).turn.start({ text: `The plugin sent a message: ${w.told[0].text}`, turnId: 't3' })
+  await pass(2)
+  expect(w.get('win').did[2]).toBe(1)
 })

@@ -23,7 +23,7 @@ The mode is one for all sessions that share a settings folder. In `auto` the cei
 
 In `manual` and `auto` room for an agent is not always advice to start one: none is advised within 40 minutes of the reset, while at least two agents, and no fewer than are at work, wait for background work of their own or an approval, or (named in `manual` only) while commands crawl with agents standing in them. An agent listed as running while the percent stands still is pointed out as possibly stuck. For a window that ended short of its goal `/rubato` lists what was seen; whether there was work to give more agents, Rubato cannot tell.
 
-With a plan named, `manual` and `auto` remind you when there is room, no agent of this session works or waits, more than 40 minutes are left to the reset and the plan has open tasks (`- [ ]`): after five minutes of that, at most once in 30 minutes, and not again until the open count or the five-hour window changes. When the list of tasks itself changes (marks do not count), Rubato asks you to name the plan again. It starts nothing; in `auto`, if a turn is already running, Claude gets the same reminder inside it.
+With a plan named, `manual` and `auto` remind you when there is room, no agent of this session works or waits, more than 40 minutes are left to the reset and the plan has open tasks (`- [ ]`): after five minutes of that, at most once in 30 minutes, and not again until the open count or the five-hour window changes. When the list of tasks itself changes (marks do not count), Rubato asks you to name the plan again. It stays silent while the session waits for your answer. After a five-hour reset, before any new reading, it reminds once and says so. In `manual` nothing goes to Claude. In `auto`, if a turn is running, Claude gets the reminder inside it; sent in the last step of a turn, it may begin the next one, which `/rubato` counts among the turns Rubato started.
 
 ## Install
 
@@ -41,7 +41,7 @@ To remove it: close the other sessions (an open one would write again), `/rubato
 - **Bash commands are observed after they end.** Rubato does not change or delay the call itself, but it reads the command and how long it took, to learn how the computer keeps up.
 - The notices of finished background tasks are read for their number and outcome, passed on unchanged and not stored.
 - Of a command only a short hash of its kind and its usual duration are stored. The hash is not salted: somebody who has the file can guess common commands, such as `npm test`, from a word list.
-- The plan file you name with `/rubato plan` is read to count its tasks. Its path, a number standing for the list of tasks and the time of the last reminder are kept in the session's memory only, not in the file below; in `auto` the reminder to Claude names the path.
+- The plan file you name with `/rubato plan` is read to count its tasks. Its absolute path, a number standing for the list of tasks and the time of the last reminder are kept in the session's memory only, not in the file below; in `auto` the reminder to Claude names the path.
 - Everything else stored is numbers and random session marks. No prompts, paths, names or accounts. Nothing is sent anywhere.
 - One file in the settings folder of Claude Code, meant to stay under 64 KB (under 46 KB in the tests). A value Rubato cannot read is set aside there, not deleted.
 
