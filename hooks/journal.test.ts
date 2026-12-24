@@ -120,6 +120,9 @@ describe('a window ends', () => {
     const { win, ended } = step(mine, T + WINDOW - 0.25, NONE, next)
     expect([ended!.early, ended!.win.p, win!.p]).toEqual([false, 60, 0])
     // Another account's window began before this one ended, or its week is another.
+    // Another session's answer, sent before the reset, comes after it: the new window stands.
+    const late = step(win, T + WINDOW - 0.2, NONE, see(at(61), true, { r: T + 5000, p: 30 }))
+    expect([late.ended, late.win!.r, late.win!.p]).toEqual([undefined, win!.r, win!.p])
     expect(step(mine, T + WINDOW - 0.25, NONE, see(at(3, T + 2 * WINDOW - 60))).ended!.early).toBe(true)
     expect(step(mine, T + WINDOW - 0.25, NONE, see(at(0, T + 2 * WINDOW), true, { r: T + 7000, p: 9 })).ended!.early).toBe(true)
   })
