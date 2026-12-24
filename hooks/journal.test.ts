@@ -113,6 +113,16 @@ describe('a window ends', () => {
     expect(step(open(60), T + 60, NONE, see(at(3))).ended!.early).toBe(true)
     expect(step(open(60), T + 60, NONE, see(at(3, T + WINDOW + 40))).ended!.early).toBe(true)
   })
+  test('in time when the next window is told of a moment before the reset', () => {
+    // The reset is rounded to a minute, and the service may answer for the next window first.
+    const next = see(at(0, T + 2 * WINDOW), true, { r: T + 5000, p: 31 })
+    const mine = step(undefined, T, NONE, see(at(60), true, { r: T + 5000, p: 30 })).win!
+    const { win, ended } = step(mine, T + WINDOW - 0.25, NONE, next)
+    expect([ended!.early, ended!.win.p, win!.p]).toEqual([false, 60, 0])
+    // Another account's window began before this one ended, or its week is another.
+    expect(step(mine, T + WINDOW - 0.25, NONE, see(at(3, T + 2 * WINDOW - 60))).ended!.early).toBe(true)
+    expect(step(mine, T + WINDOW - 0.25, NONE, see(at(0, T + 2 * WINDOW), true, { r: T + 7000, p: 9 })).ended!.early).toBe(true)
+  })
   test('not on an old number from a session that slept', () => {
     const { win, ended } = step(open(60), T + 60, NONE, see(at(3, T + 90), false))
     expect(ended).toBe(undefined)
