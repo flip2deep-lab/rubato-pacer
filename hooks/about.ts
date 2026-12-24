@@ -66,7 +66,13 @@ export function more(win: Win, log: readonly Mark[] | undefined): number[] {
   // What sessions of an older version counted has no model.
   const [h, a] = [win.H, win.A].map((all, i) => Math.max(0, all - hours.reduce((s, q) => s + q[i + 1]!, 0)))
   let all = tally([...hours, [0, h!, a!]]).filter(q => r2(q[1] + q[2]) > 0).sort((p, q) => q[1] + q[2] - p[1] - p[2])
-  if (all.length > NAMED + 1) all = [...all.slice(0, NAMED), ...tally(all.slice(NAMED).map(q => [OTHER, q[1], q[2]]))]
+  // Hours of no recorded model stay so; the named ones over the number join the rest.
+  const known = all.filter(q => q[0] !== 0)
+  if (known.length > NAMED + 1) {
+    const named = known.filter(q => q[0] !== OTHER).slice(0, NAMED)
+    const rest = tally(known.filter(q => !named.includes(q)).map(q => [OTHER, q[1], q[2]]))
+    all = [...named, ...rest, ...all.filter(q => q[0] === 0)]
+  }
   const [open, closed] = x.plans.length === 0 ? [-1, -1] : [x.plans.some(p => p[1] > 0) ? 1 : 0, x.plans.reduce((s, p) => s + p[1] - p[2], 0)]
   return [
     x.stamp[0] ?? 0, x.stamp[1] ?? 0, x.stamp[2] ?? 0, open, x.changed ? -1 : closed, ...heldBy(log, win.r),

@@ -1198,3 +1198,64 @@ for (const [name, given, unused] of [
     }
   })
 }
+
+const WEEK_ONLY = [{ kind: 'seven_day', percentUsed: 30, resetsAt: iso(START + 90 * HOUR) }]
+
+test('auto: a plan without five hours holds nobody and is told of no limit', async ($, on) => {
+  const { seen, agent, say } = await auto(any($), on, {}, ['a', 'b', 'c', 'd', 'e', 'f'], { limits: WEEK_ONLY })
+  expect((await agent()).deny).toBe(undefined)
+  const told = await say('')
+  expect(told).toContain('not used on this plan')
+  expect(told).not.toContain('At most')
+  expect(told).not.toContain('fit now')
+  expect(seen.ran.length).toBe(1)
+})
+
+test('auto: five hours seen once, their absence later is no other plan', async ($, on) => {
+  const { w, agent, say } = await auto(any($), on, {}, ['a', 'b', 'c', 'd', 'e'])
+  w.limits = WEEK_ONLY
+  await w.clock.advance(4 * HOUR)
+  expect(await say('')).not.toContain('not used on this plan')
+  expect(String((await agent()).deny)).toContain('Not an error')
+})
+
+test('the heartbeat tells the models at work', async ($, on) => {
+  on('session.model', () => ({ value: 'claude-opus-4-5' }))
+  const w = world(on)
+  w.limits = limits(4, START + 5 * HOUR)
+  await any($).session.start(START_SESSION)
+  await any($).turn.start({ text: '', turnId: 't1' })
+  await w.clock.advance(2_000)
+  const [key] = w.keys().filter(k => k.startsWith('s:'))
+  expect(w.get(key!).by).toEqual([[10405, 1, 0]])
+})
+
+test('the model of a workflow agent is counted', async ($, on) => {
+  const w = world(on)
+  on('agent.spawn', () => ({ model: 'claude-haiku-4-5', agentId: 'wf' }) as never)
+  w.limits = limits(4, START + 5 * HOUR)
+  await any($).session.start(START_SESSION)
+  await any($).agent.spawn({ prompt: 'p', description: 'd', subagentType: 'x', workflow: { runId: 'wf_1', agentIndex: 1 } })
+  await w.clock.advance(2_000)
+  expect(w.get('win').x.by.map((q: number[]) => [q[0], q[2]])).toEqual([[30405, 1]])
+})
+
+test('the row says that the agreed list changed', async ($, on) => {
+  const x = await planned(any($), on)
+  x.file.text = `${PLAN}- [ ] one more\n`
+  await x.pass(3)
+  await x.w.clock.advance(4 * HOUR)
+  expect(x.w.get('hist').rows[0][26]).toBe(-1)
+})
+
+test('the row holds the version of Rubato and the minutes the computer held', async ($, on) => {
+  on('fs.read', () => ({ value: '{"version":"0.2.0"}' }))
+  const at = START / MIN
+  const w = world(on, { cmd: { k: [], log: [[at + 10, 3, 0.9, 5]] } })
+  w.limits = limits(4, START + HOUR)
+  await any($).session.start(START_SESSION)
+  await w.clock.advance(2 * HOUR)
+  const [row] = w.get('hist').rows
+  expect(row[22]).toBe(2000)
+  expect(row.slice(27, 29)).toEqual([30, 30])
+})

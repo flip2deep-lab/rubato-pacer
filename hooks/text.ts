@@ -51,7 +51,7 @@ export function status(v: View, w: Words): string {
   if (x.know && v.mode !== 'log') lines.push(w.fit(x.can))
   if (v.mode !== 'log' && v.hold !== '') lines.push(v.hold)
   if (v.mode !== 'log' && v.stuck > 0) lines.push(w.hung(span(v.stuck, w)))
-  if (!x.know && v.mode === 'auto' && v.until <= v.now) lines.push(w.top(v.top))
+  if (!x.know && !v.none && v.mode === 'auto' && v.until <= v.now) lines.push(w.top(v.top))
   if (v.waiting.length > 0) {
     lines.push(w.waits(v.waiting.length))
     lines.push(...v.waiting.map((q, i) => `  ${i + 1}. ${q.what} (${w.since(span(v.now - q.t, w))})`))

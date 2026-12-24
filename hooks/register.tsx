@@ -440,12 +440,21 @@ async function seat($: EngineInterface): Promise<void> {
   await swap($, 'slot', isPlaces, old => give(old, id))
 }
 
+/** A week and never five hours, here or in a window of this account: a plan without that limit, so nobody
+ * is held. No limits at all: not known yet. A spent week still holds: between two windows it looks the same. */
+async function noFive($: EngineInterface, now: number): Promise<boolean> {
+  const limits = (await $.session.usage()).rateLimits
+  const week = limits.some(x => x.kind === 'seven_day') && !limits.some(x => x.kind === 'five_hour')
+  return week && !hadFive && !(await weekFull($, now)) && (await known($, now)) === undefined
+}
+
 /** Whether this call waits. */
 async function hold($: EngineInterface, e: Record<string, unknown>): Promise<string | false> {
   const now = await minutes($)
   if (free(await settings($), now) || !(await $.agent.limits()).isBackgroundEnabled) return false
   // A `-p` run ends with its turn: what waits there would never start.
   if (headless && (await $.session.surfaces()).length === 0) return false
+  if (await noFive($, now)) return false
   // The same call waits once.
   if (held.some(x => JSON.stringify(x.input) === JSON.stringify(bare(e)))) return TWIN
   // Whoever came first goes first.
@@ -741,9 +750,7 @@ export const register: Register = (on, options) => {
     const { win, hold, stuck } = await doubts($, how.mode, now, v, all.n, own.parked)
     const hist = await load($, 'hist', isHist)
     const row = hist?.rows.at(-1)
-    const limits = (await $.session.usage()).rateLimits
-    // Never a five hours beside a week: there is none here. No limits at all: not known yet.
-    const none = !hadFive && limits.some(x => x.kind === 'seven_day') && !limits.some(x => x.kind === 'five_hour')
+    const none = await noFive($, now)
     const planned = how.mode === 'log' ? undefined : await told($)
     return {
       text: status({
