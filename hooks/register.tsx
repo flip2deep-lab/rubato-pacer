@@ -351,7 +351,7 @@ async function show($: EngineInterface, how: Cfg, now: number, n: number, own: {
   if (running) past = win.r
   const { hold, stuck } = await doubts($, how.mode, now, v, n, parked)
   const why = hold === null ? '' : reason(hold, parked, w)
-  const text = line(v, n, held.length, w)
+  const text = line(v, n, held.length, w, win, now)
   const extra = [why, stuck > 0 ? w.hung(span(stuck, w)) : ''].filter(x => x !== '').join(' ')
   $.ui.status(extra === '' ? text : text === undefined ? `Rubato: ${extra}` : `${text}. ${extra}`)
   const kind: Told = stuck > 0 ? 'hung' : (hold ?? advise(v, n))

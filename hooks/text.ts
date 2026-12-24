@@ -36,7 +36,7 @@ export function status(v: View, w: Words): string {
     lines.push(w.nothing)
     if (v.spent && v.mode === 'auto') lines.push(w.spent)
   } else {
-    lines.push(w.used(pct(v.win.p), span(v.win.r - v.now, w)))
+    lines.push(w.used(pct(v.win.p), span(v.win.r - v.now, w), aged(v.win, v.now, w)))
     if (v.win.w !== null) lines.push(w.week(pct(v.win.w.p)))
     if (!x.know) lines.push(x.why === 'old' ? w.old : w.learning)
     else {
@@ -63,9 +63,15 @@ export function status(v: View, w: Words): string {
 export const ending = (r: Row, w: Words) =>
   pct(r[1]) + (r[5] > 0 ? ` (${w.idle(span(r[5], w))})` : '') + (r[10] & (EARLY | QUIET | STALE) ? '*' : '')
 
+/** Minutes after which a reading says how old it is. */
+const AGE = 5
+const aged = (win: Win, now: number, w: Words) => (now - win.at > AGE ? w.ago(span(now - win.at, w)) : '')
+
 /** The one line under the prompt; none while there is nothing to say. */
-export function line(x: Verdict, n: number, waiting: number, w: Words): string | undefined {
-  if (!x.know) return undefined
-  const end = x.end > 100 ? '>100%' : `${pct(x.end)} ± ${Math.round(x.sure)}`
-  return w.line(pct(x.used), end, n, x.can) + (waiting > 0 ? `; ${w.waits(waiting)}` : '')
+export function line(x: Verdict, n: number, waiting: number, w: Words, win: Win | undefined, now: number): string | undefined {
+  if (!x.know || win === undefined) return undefined
+  const end = x.end > 100 ? '>100%' : `≈${pct(x.end)} ± ${Math.round(x.sure)}`
+  // The percent is Claude Code's, unless work since its reading was added to it.
+  const used = pct(x.used) === pct(win.p) ? pct(win.p) + aged(win, now, w) : `≈${pct(x.used)}`
+  return w.line(used, end, n, x.can) + (waiting > 0 ? `; ${w.waits(waiting)}` : '')
 }

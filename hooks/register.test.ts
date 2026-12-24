@@ -311,7 +311,7 @@ test('manual: advice comes after a minute of the same, once, and starts no turn'
 
 test('the settings are read, and the language with them', { options: { language: 'ru', agents: 0 } }, async ($, on) => {
   const { say } = await auto(any($), on, {}, [])
-  expect(await say('')).toContain('Помещается сейчас: 0')
+  expect(await say('')).toContain('Помещается сейчас: ≈0')
 })
 
 test('commands of agents are weighed every half hour, and their text is not kept', async ($, on) => {
@@ -1279,4 +1279,18 @@ test('/rubato report in Russian', { options: { language: 'ru' } }, async ($, on)
   expect(told).toContain('manual: окон 1, замеров пока мало для средних')
   expect(told).toContain('Opus 5.6 18, Sonnet 5 9')
   expect(w.turns).toBe(0)
+})
+
+test('what Rubato counted is marked, and an old percent says its age', async ($, on) => {
+  const { w, seen, say } = await auto(any($), on, {}, [])
+  const fresh = await say('')
+  expect(fresh).toContain('At this pace: ≈')
+  expect(fresh).toContain('Agents that fit now: ≈')
+  expect(fresh).toContain('40% used, resets')
+  expect(seen.line).toMatch(/^Rubato: 40%, ≈\d+% ± \d+ at the reset; agents 0 of ≈\d/)
+  await w.clock.advance(4 * MIN)
+  expect(await say('')).not.toContain('ago')
+  await w.clock.advance(5 * MIN)
+  expect(await say('')).toContain('40% used (read 9 min ago), resets')
+  expect(seen.line).toContain('40% (read 9 min ago), ≈')
 })
