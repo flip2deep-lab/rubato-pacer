@@ -1,6 +1,6 @@
 // The journal: plain data in, plain data out, no `$`.
 import {
-  EARLY, HEARTBEAT, KEEP, MAX_WEEKS, MODES, QUIET, SILENT, STALE, STRETCH, TARGET, WEEK,
+  EARLY, HEARTBEAT, KEEP, MAX_WEEKS, MODES, QUIET, SILENT, STALE, STRETCH, TARGET, WEEK, WINDOW,
 } from './shape'
 import type { Cal, Limit, Mode, Hist, Reading, Row, Week, Win } from './shape'
 import { ZERO, add, pace, priceOf } from './pace'
@@ -61,8 +61,10 @@ export function step(old: Win | undefined, now: number, crew: Crew, seen: Seen, 
     const strange = week !== null && (win.w === null ? five === null : now < win.w.r - SAME && Math.abs(week.r - win.w.r) > SAME)
     const other = strange || (five !== null && Math.abs(five.r - win.r) > SAME)
     const fell = five !== null && !other && five.p < win.p - DROP
+    // The next window may be told of a moment before this one's rounded reset: it began no sooner than this one ended.
+    const next = !strange && five !== null && five.r - WINDOW >= win.r - SAME
     if (now >= win.r) ended = { win, early: false }
-    else if (moved && five !== null && (other || fell)) ended = { win, early: true }
+    else if (moved && five !== null && (other || fell)) ended = { win, early: !next }
     else if (other) return { win: { ...win, ...crewOf(win, crew) } }
     if (ended) win = undefined
   }
