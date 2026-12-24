@@ -1,0 +1,30 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 760 300' width='760' height='300' role='img' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif'><title>Five finished windows: percent of the five-hour limit used at the reset: 85, 84, 63, 40, 84</title><rect width='760' height='300' fill='#0d1117'/>
+<text x='20' y='30' fill='#efefef' font-size='17' font-weight='600' text-anchor='start'>From 15 to 60% of the limit was left unused</text>
+<text x='20' y='52' fill='#9c9c9c' font-size='13' font-weight='400' text-anchor='start'>Five windows in a row, one account, 23 to 24 December 2026. Rubato held back no agent in any of them.</text>
+<text x='20' y='93' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>Window 1</text>
+<path d='M110 76h471.0a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4h-471.0z' fill='#338ced'/>
+<rect x='587.0' y='76' width='83.0' height='24' rx='4' fill='#2b323b'/>
+<text x='118' y='93' fill='#ffffff' font-size='13' font-weight='600' text-anchor='start'>85% used</text>
+<text x='680' y='93' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>15% left</text>
+<text x='20' y='131' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>Window 2</text>
+<path d='M110 114h465.4a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4h-465.4z' fill='#338ced'/>
+<rect x='581.4' y='114' width='88.6' height='24' rx='4' fill='#2b323b'/>
+<text x='118' y='131' fill='#ffffff' font-size='13' font-weight='600' text-anchor='start'>84% used</text>
+<text x='680' y='131' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>16% left</text>
+<text x='20' y='169' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>Window 3</text>
+<path d='M110 152h347.8a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4h-347.8z' fill='#338ced'/>
+<rect x='463.8' y='152' width='206.2' height='24' rx='4' fill='#2b323b'/>
+<text x='118' y='169' fill='#ffffff' font-size='13' font-weight='600' text-anchor='start'>63% used</text>
+<text x='680' y='169' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>37% left</text>
+<text x='20' y='207' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>Window 4</text>
+<path d='M110 190h219.0a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4h-219.0z' fill='#338ced'/>
+<rect x='335.0' y='190' width='335.0' height='24' rx='4' fill='#2b323b'/>
+<text x='118' y='207' fill='#ffffff' font-size='13' font-weight='600' text-anchor='start'>40% used</text>
+<text x='680' y='207' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>60% left</text>
+<text x='20' y='245' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>Window 5</text>
+<path d='M110 228h465.4a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4h-465.4z' fill='#338ced'/>
+<rect x='581.4' y='228' width='88.6' height='24' rx='4' fill='#2b323b'/>
+<text x='118' y='245' fill='#ffffff' font-size='13' font-weight='600' text-anchor='start'>84% used</text>
+<text x='680' y='245' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>16% left</text>
+<text x='20' y='288' fill='#9c9c9c' font-size='12' font-weight='400' text-anchor='start'>Last reading of each window; windows 1 to 3 were last read about 10 minutes before the reset.</text>
+</svg>

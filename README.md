@@ -1,6 +1,22 @@
 # Rubato
 
-Experimental, 0.1.3. A plugin for Claude Code that paces background agents, so that the five-hour usage limit is neither exhausted early nor left unused.
+> **Test version, 0.1.3.** Rubato is early and experimental, and it is not yet proven that it helps. After installation it only records. Try it in `log` first, and use `auto` only if you accept that it may start turns of its own.
+
+A plugin for Claude Code that paces background agents, so that the five-hour usage limit is neither exhausted early nor left unused.
+
+## Why
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/windows-dark.svg">
+  <img alt="Five finished windows in a row: 85, 84, 63, 40 and 84 percent of the limit used" src="docs/windows-light.svg" width="760">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pace-dark.svg">
+  <img alt="Percent of the limit used during one window against an even pace: 30 percent an hour, then 4" src="docs/pace-light.svg" width="760">
+</picture>
+
+These are real readings of one person's account. They show the problem, not a benefit of Rubato: it held back no agent in these windows. A comparison with and without it comes later, see the [roadmap](ROADMAP.md).
 
 ## Modes
 
@@ -30,7 +46,7 @@ With a plan named, `manual` and `auto` remind you when there is room, no agent o
 Two commands, the catalog and then the plugin:
 
 ```
-claude plugin marketplace add <folder or repository>
+claude plugin marketplace add <address of this repository>
 claude plugin install rubato@rubato
 ```
 
@@ -50,4 +66,10 @@ To remove it: close the other sessions (an open one would write again), `/rubato
 - The percentage Claude Code reports may lag behind the work. Rubato does not correct for it.
 - Agents already running are never stopped, so a window can end above the goal.
 - Never held, so they can go over the ceiling: agents in the foreground, forks, remote agents, agents with a name, agents of workflows, of other agents and of other plugins, any run with `claude -p`, and what you let go with `run` or `pause`.
-- Tried with Claude Code 2.1.355, mostly on a test bench: live use is not proven yet.
+- Tried with Claude Code 2.1.355 in the desktop app on Linux: `log` and `manual` for about a day, `auto` on a test bench only. An older version, 2.1.330, installed the plugin but did not run `/rubato`. Windows and macOS are not tested.
+
+## Tell us
+
+Tests are what this version is for. Please open an issue with what you expected, what happened, the version of Claude Code and your system. Leave out prompts, paths and names.
+
+[Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
