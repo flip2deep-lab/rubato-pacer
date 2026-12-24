@@ -272,10 +272,10 @@ async function remind($: EngineInterface, how: Cfg, now: number, free: boolean, 
   }
   if (file.open === 0) return
   // The same plan, as far done, in the same window: nothing new to say.
-  const said = reset > 0 ? `after ${reset}` : `${file.open} ${past}`
+  const said = reset > 0 ? `after ${reset} ${file.open}` : `${file.open} ${past}`
   if (said === plan.said) return
-  // The word given after the reset, before any reading, was the new window's word.
-  const first = reset === 0 && plan.said.startsWith('after ')
+  // The word given after the reset, before any reading, was the new window's word, for as many open tasks.
+  const first = reset === 0 && plan.said.startsWith('after ') && plan.said.endsWith(` ${file.open}`)
   await update($, agreed, x => ({ ...x, asked: false, said, at: first ? x.at : now }))
   if (first) return
   if (reset > 0) return $.ui.toast(w.planReset(file.open))

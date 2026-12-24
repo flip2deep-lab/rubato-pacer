@@ -1101,6 +1101,32 @@ test('after the reset an idle session is reminded once, with no reading yet', as
   expect(w.turns).toBe(0)
 })
 
+for (const [name, reading] of [['a reading of the new window', true], ['no reading yet', false]] as const) {
+  test(`after the reset reminder, a task closed by agents is told at the next stop: ${name}`, async ($, on) => {
+    const { pass, told, file, w } = await planned(any($), on, { reset: 60 })
+    await pass(12)
+    await pass(70)
+    expect(told().length).toBe(2)
+    const go = async (minutes: number) => {
+      for (let i = 0; i < minutes; i++) {
+        if (reading) w.limits = limits(5, START + 480 * MIN)
+        await w.clock.advance(MIN)
+        await any($).session.measure({ context: {}, rateLimits: w.limits, changed: ['rateLimits'] })
+      }
+    }
+    w.agents = ['a']
+    await go(10)
+    file.text = PLAN.replace('- [ ] parse', '- [x] parse')
+    w.agents = []
+    await go(40)
+    expect(told().length).toBe(3)
+    expect(told()[2]).toContain(': 1.')
+    await go(40)
+    expect(told().length).toBe(3)
+    expect(w.turns).toBe(0)
+  })
+}
+
 test('after the reset a spent week keeps silent', async ($, on) => {
   const { told, w } = await planned(any($), on, { reset: 60 })
   w.limits = limits(40, START + 60 * MIN, 99)
