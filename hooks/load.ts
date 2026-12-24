@@ -1,5 +1,7 @@
 // Whether this computer keeps up: commands against their usual length. Told in `manual` only; holds nobody.
 
+import { fnv, nums, r2 } from './shape'
+
 export const KINDS = 30
 /** Shorter ones tell nothing, seconds. */
 const SHORT = 5
@@ -19,8 +21,6 @@ export type Load = { k: Kind[]; log: Mark[] }
 export type Away = { t: number; kind: number; agent: boolean }
 export type Ran = { t: number; s: number; kind: number; x: number; agent: boolean }
 
-const nums = (x: unknown, size: number) =>
-  Array.isArray(x) && x.length === size && x.every(q => typeof q === 'number' && Number.isFinite(q))
 export function isLoad(x: unknown): x is Load {
   const o = x as Load
   return typeof x === 'object' && x !== null && Array.isArray(o.k) && o.k.every(q => nums(q, 5)) &&
@@ -37,9 +37,7 @@ export function kindOf(command: string): number | undefined {
     // A wait is as long as it was told to be.
     if (['sleep', 'wait', 'timeout'].includes(program)) return undefined
     const sub = all[1] !== undefined && /^[a-z][a-z:-]*$/.test(all[1]) ? all[1] : ''
-    let h = 2166136261
-    for (const c of `${program} ${sub}`) h = Math.imul(h ^ c.codePointAt(0)!, 16777619) >>> 0
-    return h
+    return fnv(`${program} ${sub}`)
   }
   return undefined
 }
@@ -60,7 +58,7 @@ export function teach(kinds: readonly Kind[], kind: number, s: number, now: numb
   const off = Math.log(s / old[1])
   const near = old[3] + ((Math.abs(off) < 0.03 ? 1 : 0) - old[3]) / n
   const usual = old[1] * Math.exp(Math.sign(off) * Math.min(Math.abs(off), 1 / n))
-  return [...rest, [kind, r1(usual), old[2] + 1, Math.round(near * 100) / 100, Math.round(now)]]
+  return [...rest, [kind, r1(usual), old[2] + 1, r2(near), Math.round(now)]]
 }
 const r1 = (x: number) => Math.round(x * 10) / 10
 
@@ -73,7 +71,7 @@ export function sum(ran: readonly Ran[], now: number, agents: number): Told | un
   const mid = told.map(x => x.x).sort((a, b) => a - b)
   // Only the part of a command that lies within the half hour.
   const stood = late.filter(x => x.agent).reduce((s, x) => s + Math.min(x.s / 60, x.t - (now - SPAN)), 0) / 60
-  return { slow: Math.round(mid[mid.length >> 1]! * 100) / 100, stand: agents > 0 ? Math.min(1, Math.round((stood / agents) * 100) / 100) : 0, of: told.length }
+  return { slow: r2(mid[mid.length >> 1]!), stand: agents > 0 ? Math.min(1, r2(stood / agents)) : 0, of: told.length }
 }
 
 export const worth = (s: number) => s >= SHORT
@@ -84,7 +82,7 @@ export function note(log: readonly Mark[], now: number, x: Told): Mark[] {
   const at = Math.floor(now / SPAN) * SPAN
   const old = log.find(q => q[0] === at)
   const of = x.of + (old?.[3] ?? 0)
-  const mean = (a: number, b: number) => Math.round(((a * x.of + b * (of - x.of)) / of) * 100) / 100
+  const mean = (a: number, b: number) => r2((a * x.of + b * (of - x.of)) / of)
   return [...log.filter(q => q !== old), [at, mean(x.slow, old?.[1] ?? 0), mean(x.stand, old?.[2] ?? 0), of] as Mark]
     .sort((a, b) => a[0] - b[0]).slice(-KEPT)
 }

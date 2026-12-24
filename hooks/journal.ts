@@ -1,14 +1,12 @@
 // The journal: plain data in, plain data out, no `$`.
 import {
-  EARLY, HEARTBEAT, KEEP, MAX_WEEKS, MODES, QUIET, SILENT, STALE, STRETCH, TARGET, WEEK, WINDOW,
+  EARLY, HEARTBEAT, KEEP, MAX_WEEKS, MODES, QUIET, SILENT, STALE, STRETCH, TARGET, WEEK, WINDOW, num, r2,
 } from './shape'
 import type { Cal, Limit, Mode, Hist, Reading, Row, Week, Win } from './shape'
 import { ZERO, add, pace, priceOf } from './pace'
 import { counted, more, seen as about } from './about'
 import type { Mark } from './load'
 
-const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
-const r2 = (x: number) => Math.round(x * 100) / 100
 /** Two readings of one reset may differ by a little; further apart they are two windows. */
 const SAME = 10
 /** A fresh reading this far below the highest one is a new allowance, not a late answer. */
@@ -144,9 +142,11 @@ export function rowOf({ win, early }: { win: Win; early: boolean }, mode: Mode, 
   ]
 }
 
+const none = (): Hist => ({ rows: [], weeks: [], resets: [] })
+
 /** Adds a closed window once, whoever comes first, and folds what is over eight weeks old into weeks. */
 export function record(hist: Hist | undefined, row: Row, now: number): Hist | undefined {
-  const h = hist ?? { rows: [], weeks: [], resets: [] }
+  const h = hist ?? none()
   // A limit given anew before its reset leaves two windows with one reset: the first is marked early.
   if (h.rows.some(x => x[0] === row[0] && (x[10] & EARLY) === (row[10] & EARLY))) return undefined
   const all = [...h.rows, row].sort((a, b) => a[0] - b[0])
@@ -164,7 +164,7 @@ export function record(hist: Hist | undefined, row: Row, now: number): Hist | un
 
 /** The weekly percent, kept by its reset: the last value written is what the reset found. */
 export function recordWeek(hist: Hist | undefined, w: Reading): Hist | undefined {
-  const h = hist ?? { rows: [], weeks: [], resets: [] }
+  const h = hist ?? none()
   const held = h.resets.find(x => Math.abs(x[0] - w.r) <= SAME)
   if (held !== undefined && held[1] >= w.p) return undefined
   const rest = h.resets.filter(x => x !== held)

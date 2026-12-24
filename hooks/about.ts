@@ -2,6 +2,7 @@
 import type { Mark } from './load'
 import type { Crew } from './journal'
 import type { About, By, Win } from './shape'
+import { r2 } from './shape'
 import { heldBy } from './why'
 
 const NAMED = 3
@@ -64,7 +65,6 @@ export function nameOf(code: number): string {
   return family === undefined ? '' : family[0]!.toUpperCase() + family.slice(1) + version
 }
 
-const r2 = (x: number) => Math.round(x * 100) / 100
 /** A row's tail: versions of Rubato and Claude Code, system, open tasks (1/0), tasks closed, minutes the computer
  * held, minutes there is to tell by (-1: not known), then model, conversation-hours, agent-hours. */
 export function more(win: Win, log: readonly Mark[] | undefined): number[] {

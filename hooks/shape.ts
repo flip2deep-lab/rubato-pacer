@@ -74,8 +74,14 @@ export type Week = [number, number, number, number]
 export type Hist = { rows: Row[]; weeks: Week[]; resets: [number, number][] }
 export type Beat = { t: number; m: number; n: number; by?: [number, number, number][] }
 
-const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
-const nums = (x: unknown, size: number): boolean => Array.isArray(x) && x.length === size && x.every(num)
+export const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
+export const nums = (x: unknown, size: number): boolean => Array.isArray(x) && x.length === size && x.every(num)
+export const r2 = (x: number) => Math.round(x * 100) / 100
+/** A short number standing for a text. */
+export function fnv(text: string, h = 2166136261): number {
+  for (const c of text) h = Math.imul(h ^ c.codePointAt(0)!, 16777619) >>> 0
+  return h
+}
 const obj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x)
 
 export function isWin(x: unknown): x is Win {

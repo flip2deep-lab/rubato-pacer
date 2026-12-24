@@ -1,6 +1,8 @@
 // The plan the person agreed to, as far as it matters here: its tasks and how many are open. No `$` here.
 // The thresholds in this file are chosen by the project.
 
+import { fnv } from './shape'
+
 /** Minutes between two words about the plan, at least. */
 export const APART = 30
 /** Minutes a session stands with room before it is reminded: between two agents there is always a moment. */
@@ -8,7 +10,7 @@ export const IDLE = 5
 
 /** A task is a line with a check box outside a code block; the mark is no part of the list, hashed here. */
 export function tasks(text: string): { hash: number; items: number; open: number } {
-  let [hash, items, open] = [2166136261, 0, 0]
+  let [hash, items, open] = [fnv(''), 0, 0]
   let code = false
   for (const line of text.split('\n')) {
     if (/^\s*(```|~~~)/.test(line)) code = !code
@@ -16,7 +18,7 @@ export function tasks(text: string): { hash: number; items: number; open: number
     if (task === null) continue
     items += 1
     if (task[1] === ' ') open += 1
-    for (const c of `${task[2]!.trim()}\n`) hash = Math.imul(hash ^ c.codePointAt(0)!, 16777619) >>> 0
+    hash = fnv(`${task[2]!.trim()}\n`, hash)
   }
   return { hash, items, open }
 }

@@ -147,8 +147,8 @@ async function known($: EngineInterface, now: number): Promise<Win | undefined> 
   return win !== undefined && ours(win, weekly, now) ? win : undefined
 }
 
-async function verdict($: EngineInterface, now: number, n: number): Promise<Verdict> {
-  return judge(await known($, now), await load($, 'cal', isCal), await load($, 'hist', isHist), now, n, set)
+async function verdict($: EngineInterface, now: number, n: number, win?: Win): Promise<Verdict> {
+  return judge(win ?? (await known($, now)), await load($, 'cal', isCal), await load($, 'hist', isHist), now, n, set)
 }
 
 const plus = (a: typeof did, b: typeof did, by: number) => a.map((x, i) => x + by * b[i]!) as typeof did
@@ -248,14 +248,17 @@ async function weigh($: EngineInterface, now: number, n: number): Promise<void> 
   })
 }
 
-/** What stands against the plain advice: a reason to add nobody, or an agent that may be stuck. */
-async function doubts($: EngineInterface, mode: Mode, now: number, v: Verdict, n: number, parked: number) {
+/** The verdict and what stands against its plain advice: a reason to add nobody, or an agent that may be stuck.
+ * `watch` follows the percent standing still. */
+async function doubts($: EngineInterface, mode: Mode, now: number, n: number, parked: number, watch = false) {
   const win = await known($, now)
+  if (watch) still = flat(still, win, n, now)
+  const v = await verdict($, now, n, win)
   const price = win === undefined ? null : priceOf(await load($, 'cal', isCal), win)
   // Crawling is only named to a person: the record is not yet checked.
   const crawl = mode === 'manual' && crawling((await load($, 'cmd', isLoad))?.log, now)
   const hold = v.know && v.can > n ? holdBack(v.left, n, parked, crawl) : null
-  return { win, hold, stuck: hung(still, price?.c ?? null, now) }
+  return { v, win, hold, stuck: hung(still, price?.c ?? null, now), why: hold === null ? '' : reason(hold, parked, w) }
 }
 
 async function readText($: EngineInterface, path: string): Promise<string | undefined> {
@@ -343,14 +346,9 @@ async function show($: EngineInterface, how: Cfg, now: number, n: number, own: {
     idle = 0
     return $.ui.status(undefined)
   }
-  const { parked } = own
-  const v = await verdict($, now, n)
-  const win = await known($, now)
-  still = flat(still, win, n, now)
+  const { v, win, hold, stuck, why } = await doubts($, how.mode, now, n, own.parked, true)
   const running = win !== undefined && now < win.r
   if (running) past = win.r
-  const { hold, stuck } = await doubts($, how.mode, now, v, n, parked)
-  const why = hold === null ? '' : reason(hold, parked, w)
   const text = line(v, n, held.length, w, win, now)
   const extra = [why, stuck > 0 ? w.hung(span(stuck, w)) : ''].filter(x => x !== '').join(' ')
   $.ui.status(extra === '' ? text : text === undefined ? `Rubato: ${extra}` : `${text}. ${extra}`)
@@ -752,8 +750,7 @@ export const register: Register = (on, options) => {
     const own = await mine($)
     const all = await crew($, now, own)
     const how = await settings($)
-    const v = await verdict($, now, all.n)
-    const { win, hold, stuck } = await doubts($, how.mode, now, v, all.n, own.parked)
+    const { v, win, stuck, why } = await doubts($, how.mode, now, all.n, own.parked)
     const last = (await load($, 'hist', isHist))?.rows.at(-1)
     const none = await noFive($, now)
     const cal = await load($, 'cal', isCal)
@@ -763,7 +760,7 @@ export const register: Register = (on, options) => {
       text: status({
         now, none, mode: how.mode, until: how.until ?? 0, win, spent: await weekFull($, now), last,
         verdict: v, mine: own.n, total: all.n, top: set.agents, sessions: all.sessions, waiting: held,
-        hold: hold === null ? '' : reason(hold, own.parked, w), stuck, ready: how.mode === 'log' && priced && !none,
+        hold: why, stuck, ready: how.mode === 'log' && priced && !none,
       }, w) + (planned === undefined ? '' : `\n${planned}`),
     }
   })
