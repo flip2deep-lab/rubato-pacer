@@ -771,15 +771,20 @@ test('/rubato names why the last window ended short, and only outside log', asyn
   const row = [r, 64, 30, 4, 1, 0, 5, 10, 3, 1, 0, 92, 0, 0, 0, 0, 0, 0, 0, 200, 0, 45]
   // An older window, shorter still: it is the last one that is spoken of.
   const before = [r - 300, 12, ...row.slice(2)]
-  const { say } = await manual(any($), on, 180, [], { hist: { rows: [before, row], weeks: [], resets: [] } })
-  const told = await say('')
+  const { say, w } = await manual(any($), on, 180, [], { hist: { rows: [before, row], weeks: [], resets: [] } })
+  const short = await say('')
+  expect(short).toContain('Last window: 64% used at the reset')
+  expect(short).toContain('/rubato report')
+  expect(short).not.toContain('short of its goal')
+  const told = await say('report')
   expect(told).toContain('28 points short of its goal')
   expect(told).toContain('watched 200 of 300 min')
   expect(told).toContain('ceiling alone held agents back for 45 min')
   expect(told).toContain('agents at work on average: 3, at most 3')
   expect(told).toContain('cannot tell')
   await say('log')
-  expect(await say('')).not.toContain('short of its goal')
+  expect(await say('report')).not.toContain('short of its goal')
+  expect(w.turns).toBe(0)
 })
 
 test('log: none of the new words', async ($, on) => {
@@ -1258,4 +1263,20 @@ test('the row holds the version of Rubato and the minutes the computer held', as
   const [row] = w.get('hist').rows
   expect(row[22]).toBe(2000)
   expect(row.slice(27, 29)).toEqual([30, 30])
+})
+
+test('/rubato report in Russian', { options: { language: 'ru' } }, async ($, on) => {
+  const r = START / MIN - 3000
+  const row = (i: number, mode: number, used: number, idle: number, off: number, did: number[]) =>
+    [r + i * 300, used, 30, 4, mode, idle, 5, 10, 3, 1, 0, 92, off, 10, 0, ...did, 300, 0, 0, 2000, 2001355, 4, -1, -1, -1, -1, 10506, 1, 6, 20500, 1, 3]
+  const rows = [
+    row(0, 0, 100, 35, 6, [0, 0, 0, 0]), row(1, 0, 71, 0, -3, [0, 0, 0, 0]), row(2, 0, 78, 0, 4, [0, 0, 0, 0]),
+    row(3, 2, 91, 0, 2, [3, 3, 1, 0]), row(4, 2, 88, 0, -1, [2, 1, 0, 1]), row(5, 2, 93, 0, 1, [1, 1, 0, 0]),
+    row(6, 1, 64, 0, 0, [0, 0, 0, 0]),
+  ]
+  const { say, w } = await manual(any($), on, 180, [], { hist: { rows, weeks: [], resets: [] } })
+  const told = await say('report')
+  expect(told).toContain('manual: окон 1, замеров пока мало для средних')
+  expect(told).toContain('Opus 5.6 18, Sonnet 5 9')
+  expect(w.turns).toBe(0)
 })

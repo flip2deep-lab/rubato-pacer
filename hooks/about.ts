@@ -56,6 +56,14 @@ export function seen(old: About | undefined, crew: Crew): About {
 /** Hours by those at work since the last look. */
 export const counted = (x: About, h: number): About => ({ ...x, by: x.by.map(q => [q[0], q[1], q[2], q[3] + q[1] * h, q[4] + q[2] * h]) })
 
+/** `Opus 5.6` from 10506; empty for no model, or one with an unknown name. */
+export function nameOf(code: number): string {
+  const family = FAMILIES[Math.floor(code / 10000) - 1]
+  const [major, minor] = [Math.floor(code / 100) % 100, code % 100]
+  const version = major === 0 ? '' : minor === 0 ? ` ${major}` : ` ${major}.${minor}`
+  return family === undefined ? '' : family[0]!.toUpperCase() + family.slice(1) + version
+}
+
 const r2 = (x: number) => Math.round(x * 100) / 100
 /** A row's tail: versions of Rubato and Claude Code, system, open tasks (1/0), tasks closed, minutes the computer
  * held, minutes there is to tell by (-1: not known), then model, conversation-hours, agent-hours. */

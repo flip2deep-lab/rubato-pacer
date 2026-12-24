@@ -1,10 +1,9 @@
 import { EARLY, QUIET, STALE } from './shape'
-import type { Hist, Mode, Win } from './shape'
+import type { Mode, Row, Win } from './shape'
 import type { Verdict } from './judge'
 import type { Words } from './words'
-import type { Short } from './why'
 
-const pct = (x: number) => `${Math.round(x)}%`
+export const pct = (x: number) => `${Math.round(x)}%`
 export function span(min: number, w: Words): string {
   const all = Math.max(0, Math.round(min))
   return all < 60 ? `${all} ${w.min}` : `${Math.floor(all / 60)} ${w.h} ${String(all % 60).padStart(2, '0')} ${w.min}`
@@ -17,7 +16,7 @@ export type View = {
   until: number // minute, or 0
   win: Win | undefined
   spent: boolean
-  hist: Hist | undefined
+  last: Row | undefined
   verdict: Verdict
   mine: number
   total: number
@@ -26,7 +25,6 @@ export type View = {
   waiting: { what: string; t: number }[]
   hold: string
   stuck: number // minutes, or 0
-  short: Short | undefined
 }
 
 export function status(v: View, w: Words): string {
@@ -56,30 +54,14 @@ export function status(v: View, w: Words): string {
     lines.push(w.waits(v.waiting.length))
     lines.push(...v.waiting.map((q, i) => `  ${i + 1}. ${q.what} (${w.since(span(v.now - q.t, w))})`))
   }
-  const rows = v.hist?.rows ?? []
-  const last = rows.slice(-8)
-  if (rows.length > 0) {
-    lines.push(w.rows(rows.length))
-    lines.push(last.map(r => pct(r[1]) + (r[5] > 0 ? ` (${w.idle(span(r[5], w))})` : '') + (r[10] & (EARLY | QUIET | STALE) ? '*' : '')).join(', '))
-    if (last.some(r => r[10] & (EARLY | QUIET | STALE))) lines.push(w.star)
-  }
-  if (v.mode !== 'log' && v.short !== undefined) lines.push(shortLine(v.short, w))
-  const told = rows.filter(r => r[13] >= 1)
-  if (told.length > 0) lines.push(w.error((told.reduce((s, r) => s + Math.abs(r[12]), 0) / told.length).toFixed(1), told.length))
+  if (v.last !== undefined) lines.push(w.last(ending(v.last, w)))
   if (v.mode === 'auto' && v.win !== undefined) lines.push(w.own(v.win.did[2]))
   return lines.join('\n')
 }
 
-function shortLine(s: Short, w: Words): string {
-  const seen = [
-    s.watched < 240 ? w.sWatched(s.watched) : '',
-    s.cap > 0 ? w.sCap(span(s.cap, w)) : '',
-    s.crawled > 0 ? w.sSlow(s.crawled) : '',
-    s.quiet ? w.sQuiet : '',
-    w.sAgents(s.agents, s.top),
-  ]
-  return w.short(s.short, seen.filter(x => x !== '').join('; '))
-}
+/** What a window had used at its reset; a star marks one that says little. */
+export const ending = (r: Row, w: Words) =>
+  pct(r[1]) + (r[5] > 0 ? ` (${w.idle(span(r[5], w))})` : '') + (r[10] & (EARLY | QUIET | STALE) ? '*' : '')
 
 /** The one line under the prompt; none while there is nothing to say. */
 export function line(x: Verdict, n: number, waiting: number, w: Words): string | undefined {

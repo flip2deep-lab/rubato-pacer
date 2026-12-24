@@ -17,7 +17,8 @@ import { HEARTBEAT, MIXED, MODES, SILENT, TARGET, isBeat, isCal, isHist, isWin }
 import type { Limit, Mode, Settings, Win } from './shape'
 import { load, swap } from './store'
 import { line, span, status } from './text'
-import { crawling, flat, holdBack, hung, shortfall } from './why'
+import { report } from './report'
+import { crawling, flat, holdBack, hung } from './why'
 import type { Flat, Hold } from './why'
 import { held as reason, words } from './words'
 import type { Words } from './words'
@@ -570,7 +571,7 @@ export const register: Register = (on, options) => {
     headless = !e.isInteractive
     await update($, me, named)
     held = [...(await read($, queued))]
-    await $.command.register({ name: 'rubato', description: w.about, argumentHint: '[auto|manual|log|plan|pause|run|drop|chart|forget]', immediate: true })
+    await $.command.register({ name: 'rubato', description: w.about, argumentHint: '[auto|manual|log|plan|pause|run|drop|report|chart|forget]', immediate: true })
     $.clock.every(HEARTBEAT * 60_000, () => {
       void queue($)
     })
@@ -741,6 +742,11 @@ export const register: Register = (on, options) => {
       const lines = bars(await load($, 'hist', isHist), 60, w)
       return { text: lines.length === 0 ? w.noChart : [w.five, ...lines].join('\n') }
     }
+    if (word === 'report') {
+      // A window that has just ended is closed first.
+      await queue($)
+      return { text: report(await load($, 'hist', isHist), (await load($, 'cmd', isLoad))?.log, (await settings($)).mode, w) }
+    }
     if (word !== '') return { text: w.help }
     await queue($)
     const own = await mine($)
@@ -748,16 +754,14 @@ export const register: Register = (on, options) => {
     const how = await settings($)
     const v = await verdict($, now, all.n)
     const { win, hold, stuck } = await doubts($, how.mode, now, v, all.n, own.parked)
-    const hist = await load($, 'hist', isHist)
-    const row = hist?.rows.at(-1)
+    const last = (await load($, 'hist', isHist))?.rows.at(-1)
     const none = await noFive($, now)
     const planned = how.mode === 'log' ? undefined : await told($)
     return {
       text: status({
-        now, none, mode: how.mode, until: how.until ?? 0, win, spent: await weekFull($, now), hist,
+        now, none, mode: how.mode, until: how.until ?? 0, win, spent: await weekFull($, now), last,
         verdict: v, mine: own.n, total: all.n, top: set.agents, sessions: all.sessions, waiting: held,
         hold: hold === null ? '' : reason(hold, own.parked, w), stuck,
-        short: row && shortfall(row, (await load($, 'cmd', isLoad))?.log),
       }, w) + (planned === undefined ? '' : `\n${planned}`),
     }
   })
