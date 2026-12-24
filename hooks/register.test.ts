@@ -1294,3 +1294,16 @@ test('what Rubato counted is marked, and an old percent says its age', async ($,
   expect(await say('')).toContain('40% used (read 9 min ago), resets')
   expect(seen.line).toContain('40% (read 9 min ago), ≈')
 })
+
+for (const [name, kept, told] of [
+  ['log, prices known', { cfg: { mode: 'log' } }, true],
+  ['log, still learning', { cfg: { mode: 'log' }, cal: undefined }, false],
+  ['manual', { cfg: { mode: 'manual' } }, false],
+] as const) {
+  test(`the first step for a new person: ${name}`, async ($, on) => {
+    const { say, seen, w } = await auto(any($), on, { ...kept }, [])
+    const text = await say('')
+    expect(text.includes('/rubato manual will')).toBe(told)
+    expect([seen.toasts.length, w.turns]).toEqual([0, 0])
+  })
+}

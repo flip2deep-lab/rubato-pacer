@@ -756,12 +756,14 @@ export const register: Register = (on, options) => {
     const { win, hold, stuck } = await doubts($, how.mode, now, v, all.n, own.parked)
     const last = (await load($, 'hist', isHist))?.rows.at(-1)
     const none = await noFive($, now)
+    const cal = await load($, 'cal', isCal)
+    const priced = cal !== undefined || (win !== undefined && priceOf(cal, win) !== null)
     const planned = how.mode === 'log' ? undefined : await told($)
     return {
       text: status({
         now, none, mode: how.mode, until: how.until ?? 0, win, spent: await weekFull($, now), last,
         verdict: v, mine: own.n, total: all.n, top: set.agents, sessions: all.sessions, waiting: held,
-        hold: hold === null ? '' : reason(hold, own.parked, w), stuck,
+        hold: hold === null ? '' : reason(hold, own.parked, w), stuck, ready: how.mode === 'log' && priced && !none,
       }, w) + (planned === undefined ? '' : `\n${planned}`),
     }
   })

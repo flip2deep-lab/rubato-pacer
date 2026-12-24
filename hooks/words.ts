@@ -5,6 +5,7 @@ export const LANGS: readonly Lang[] = ['en', 'ru', 'zh']
 const en = {
   about: 'Usage pace: how many agents fit, what waits, what was left',
   records: 'records only',
+  ready: 'What work costs here is now known: /rubato manual will start advising.',
   paused: (t: string) => `paused, ${t} left`,
   nothing: 'No usage reading for the current five-hour window yet.',
   unused: 'No five-hour limit is reported: Rubato is not used on this plan.',
@@ -94,6 +95,7 @@ export type Words = typeof en
 const ru: Words = {
   about: 'Расход лимита: сколько агентов помещается, что ждёт, что оставалось',
   records: 'только запись',
+  ready: 'Цена работы здесь уже известна: /rubato manual начнёт советовать.',
   paused: t => `пауза, ещё ${t}`,
   nothing: 'Данных о текущем пятичасовом окне пока нет.',
   unused: 'Пятичасового лимита нет: на этом тарифе Rubato не используется.',
@@ -182,6 +184,7 @@ const ru: Words = {
 const zh: Words = {
   about: '用量节奏：还能容纳多少代理、谁在排队、每次重置剩多少',
   records: '仅记录',
+  ready: '这里的工作开销已经清楚：执行 /rubato manual 即开始给出建议。',
   paused: t => `已暂停，还剩 ${t}`,
   nothing: '当前五小时窗口还没有用量读数。',
   unused: '没有五小时额度：Rubato 在此订阅方案上不起作用。',

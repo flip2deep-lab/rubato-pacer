@@ -24,6 +24,7 @@ export type View = {
   sessions: number
   waiting: { what: string; t: number }[]
   hold: string
+  ready: boolean // only recording, though the prices are known
   stuck: number // minutes, or 0
 }
 
@@ -45,6 +46,7 @@ export function status(v: View, w: Words): string {
       if (x.by === 'talk' && v.mode !== 'log') lines.push(w.talk)
     }
   }
+  if (v.ready) lines.push(w.ready)
   lines.push(w.agents(v.mine, v.total, v.sessions))
   if (x.know && v.mode !== 'log') lines.push(w.fit(x.can))
   if (v.mode !== 'log' && v.hold !== '') lines.push(v.hold)
