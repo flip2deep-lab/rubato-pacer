@@ -20,6 +20,8 @@ The mode is one for all sessions that share a settings folder. In `auto` the cei
 
 **`auto` can start turns of its own**, which spend the limit: when a queued agent could not be started or waited over an hour. Near 95% it also asks Claude, inside the running turn, to save the work. `/rubato` shows how many turns it started. `log` and `manual` start none.
 
+In `manual` and `auto` room for an agent is not always advice to start one: none is advised within 40 minutes of the reset, while commands crawl with agents standing in them, or while as many agents wait for their own background work as are at work. An agent listed as running while the percent stands still is pointed out as possibly stuck. For a window that ended short of its goal `/rubato` lists what was seen; whether there was work to give more agents, Rubato cannot tell.
+
 ## Install
 
 Two commands, the catalog and then the plugin:

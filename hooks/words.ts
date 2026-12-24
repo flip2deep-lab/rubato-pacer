@@ -33,6 +33,16 @@ const en = {
   started: (what: string) => `Started from the queue: ${what}`,
   failed: (what: string) => `Could not start: ${what}`,
   lost: (n: number) => `${n} queued tasks were lost when their session closed.`,
+  late: 'Add no agents: too little time is left to the reset for a new one to get into its task.',
+  slow: 'Add no agents: commands take at least twice their usual time and agents stand in them. Run fewer of them.',
+  stands: (n: number) => `Add no agents: ${n} wait for their own background work. Run fewer or merged runs.`,
+  hung: (t: string) => `Agents are listed as running, but usage has not moved for ${t}: check whether one is stuck.`,
+  short: (n: number, seen: string) => `The last window ended ${n} points short of its goal. Seen: ${seen}. Whether there was permitted work for more, Rubato cannot tell.`,
+  sWatched: (min: number) => `watched ${min} of 300 min`,
+  sCap: (t: string) => `the ceiling alone held agents back for ${t}`,
+  sSlow: (n: number) => `commands crawled in ${n} half-hours`,
+  sQuiet: 'nobody at work in its last hour',
+  sAgents: (a: number, top: number) => `${a} agents at work on average, ${top} at most`,
   help: 'Usage: /rubato [auto | manual | log | pause [minutes] | run | drop N | chart | forget]',
   setLog: 'Rubato records only: no advice, nothing held.',
   setManual: 'Rubato advises and holds nobody.',
@@ -88,6 +98,16 @@ const ru: Words = {
   started: what => `Запущено из очереди: ${what}`,
   failed: what => `Не удалось запустить: ${what}`,
   lost: n => `Сессия закрылась, задач из очереди пропало: ${n}.`,
+  late: 'Агентов не добавлять: до сброса слишком мало времени, новый не успеет войти в задачу.',
+  slow: 'Агентов не добавлять: команды идут минимум вдвое дольше обычного, и агенты стоят в них. Нужно меньше прогонов.',
+  stands: n => `Агентов не добавлять: ${n} ждут своей фоновой работы. Нужно меньше прогонов или объединить их.`,
+  hung: t => `Агенты числятся занятыми, а расход не растёт уже ${t}: проверьте, не завис ли кто-то.`,
+  short: (n, seen) => `Последнее окно не дошло до цели на ${n} п. Видно: ${seen}. Была ли для агентов разрешённая работа, Rubato не знает.`,
+  sWatched: min => `наблюдал ${min} мин из 300`,
+  sCap: t => `только потолок не пускал агентов ${t}`,
+  sSlow: n => `получасов с медленными командами: ${n}`,
+  sQuiet: 'в последний час никто не работал',
+  sAgents: (a, top) => `агентов в среднем ${a}, наибольшее ${top}`,
   help: 'Команды: /rubato [auto | manual | log | pause [минуты] | run | drop N | chart | forget]',
   setLog: 'Rubato только записывает: советов нет, никого не держит.',
   setManual: 'Rubato советует и никого не держит.',
@@ -142,6 +162,16 @@ const zh: Words = {
   started: what => `已从队列启动：${what}`,
   failed: what => `无法启动：${what}`,
   lost: n => `会话关闭，队列中的 ${n} 个任务已丢失。`,
+  late: '不要增加代理：距重置时间太短，新代理来不及进入任务。',
+  slow: '不要增加代理：命令耗时至少是平时的两倍，代理卡在命令里。请减少运行次数。',
+  stands: n => `不要增加代理：${n} 个在等待自己的后台任务。请减少或合并运行。`,
+  hung: t => `代理显示为运行中，但用量已 ${t}没有变化：请检查是否有代理卡住。`,
+  short: (n, seen) => `上一窗口距目标还差 ${n} 个百分点。已知：${seen}。是否还有允许的工作可分配，Rubato 无从判断。`,
+  sWatched: min => `仅观察 ${min}/300 分钟`,
+  sCap: t => `仅因上限而拦住代理 ${t}`,
+  sSlow: n => `命令缓慢的半小时数：${n}`,
+  sQuiet: '最后一小时无人工作',
+  sAgents: (a, top) => `平均 ${a} 个代理在工作，最多 ${top} 个`,
   help: '用法：/rubato [auto | manual | log | pause [分钟] | run | drop N | chart | forget]',
   setLog: 'Rubato 仅记录：不给建议，不拦代理。',
   setManual: 'Rubato 只给建议，不拦代理。',
@@ -164,6 +194,10 @@ const zh: Words = {
   quiet: '无人工作',
   h: '小时', min: '分钟',
 }
+
+/** The words for why nobody should be added. */
+export const held = (hold: 'late' | 'slow' | 'stands', parked: number, w: Words) =>
+  hold === 'stands' ? w.stands(parked) : w[hold]
 
 const all: Record<Lang, Words> = { en, ru, zh }
 export const words = (lang: unknown): Words => all[LANGS.includes(lang as Lang) ? (lang as Lang) : 'en']

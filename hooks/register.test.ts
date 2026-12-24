@@ -685,3 +685,115 @@ for (const [name, day, holds] of [['its own account', 7, true], ['another accoun
     expect(String((await agent()).deny).includes('Not an error')).toBe(holds)
   })
 }
+
+/** `manual`, the reset `reset` minutes after the start; `at` says the percent again. */
+async function manual($: any, on: any, reset: number, agents: string[], kept: Record<string, unknown> = {}) {
+  const end = START + reset * MIN
+  const x = await auto($, on, { cfg: { mode: 'manual' }, ...kept }, agents, { limits: limits(40, end) })
+  const at = async (p = 40) => {
+    x.w.limits = limits(p, end)
+    await $.session.measure({ context: {}, rateLimits: x.w.limits, changed: ['rateLimits'] })
+    await x.w.clock.advance(2_000)
+  }
+  const pass = async (minutes: number, p: (t: number) => number = () => 40) => {
+    for (let t = 1; t <= minutes; t++) {
+      await x.w.clock.advance(MIN - 2_000)
+      await at(p(t))
+    }
+  }
+  return { ...x, pass }
+}
+const added = (toasts: string[]) => toasts.filter(x => x.startsWith('Room for'))
+
+test('manual: just before the reset no agent is advised, and the reason is said', async ($, on) => {
+  const { seen, pass, say, w } = await manual(any($), on, 35, ['a'])
+  await pass(3)
+  expect(added(seen.toasts)).toEqual([])
+  expect(seen.toasts.filter(x => x.includes('to the reset')).length).toBe(1)
+  expect(seen.line).toContain('Add no agents')
+  expect(await say('')).toContain('Add no agents')
+  expect(w.turns).toBe(0)
+})
+
+test('manual: with time left, room is still advised', async ($, on) => {
+  const { seen, pass } = await manual(any($), on, 90, [])
+  await pass(3)
+  expect(added(seen.toasts).length).toBe(1)
+})
+
+test('manual: agents that wait for their own work are no room for more', async ($, on) => {
+  const { seen, pass, w, say } = await manual(any($), on, 180, [])
+  w.still = ['x', 'y']
+  await pass(3)
+  expect(added(seen.toasts)).toEqual([])
+  expect(seen.line).toContain('2 wait for their own background work')
+  expect(await say('')).toContain('2 wait for their own background work')
+})
+
+test('manual: crawling commands are no room for more', async ($, on) => {
+  const at = Math.floor(START / MIN / 30) * 30
+  const { seen, pass } = await manual(any($), on, 180, [], { cmd: { k: [], log: [[at, 3, 0.9, 5]] } })
+  await pass(3)
+  expect(added(seen.toasts)).toEqual([])
+  expect(seen.line).toContain('twice their usual time')
+})
+
+test('manual: an agent at work while the limit stands still is to be looked at, once', async ($, on) => {
+  const { seen, pass, say, w } = await manual(any($), on, 180, ['a'])
+  await pass(14)
+  expect(seen.toasts.filter(x => x.includes('stuck'))).toEqual([])
+  await pass(30)
+  expect(seen.toasts.filter(x => x.includes('stuck')).length).toBe(1)
+  expect(seen.line).toContain('stuck')
+  expect(await say('')).toContain('stuck')
+  expect(w.turns).toBe(0)
+})
+
+test('manual: a limit that moves raises no doubt', async ($, on) => {
+  const { seen, pass } = await manual(any($), on, 180, ['a'])
+  await pass(30, t => 40 + Math.floor(t / 7))
+  expect(seen.toasts.filter(x => x.includes('stuck'))).toEqual([])
+})
+
+test('auto: a standing limit is told too, with no turn', async ($, on) => {
+  const { seen, measure, w } = await auto(any($), on)
+  for (let i = 0; i < 25; i++) {
+    await w.clock.advance(MIN)
+    await measure()
+  }
+  expect(seen.toasts.filter(x => x.includes('stuck')).length).toBe(1)
+  expect(w.turns).toBe(0)
+})
+
+test('/rubato names why the last window ended short, and only outside log', async ($, on) => {
+  const r = START / MIN - 60
+  const row = [r, 64, 30, 4, 1, 0, 5, 10, 3, 1, 0, 92, 0, 0, 0, 0, 0, 0, 0, 200, 0, 45]
+  const { say } = await manual(any($), on, 180, [], { hist: { rows: [row], weeks: [], resets: [] } })
+  const told = await say('')
+  expect(told).toContain('28 points short of its goal')
+  expect(told).toContain('watched 200 of 300 min')
+  expect(told).toContain('ceiling alone held agents back for 45 min')
+  expect(told).toContain('3 agents at work on average, 3 at most')
+  expect(told).toContain('cannot tell')
+  await say('log')
+  expect(await say('')).not.toContain('short of its goal')
+})
+
+test('log: none of the new words', async ($, on) => {
+  const { seen, w } = await manual(any($), on, 35, ['a'], { cfg: { mode: 'log' } })
+  w.still = ['x', 'y']
+  for (let i = 0; i < 25; i++) await w.clock.advance(MIN)
+  expect([seen.toasts.length, seen.line ?? '']).toEqual([0, ''])
+})
+
+test('auto: a resumed agent does not give back the place kept for a new one', async ($, on) => {
+  const { w, agent } = await auto(any($), on, {}, [])
+  await agent()
+  expect(w.get('slot').length).toBe(1)
+  await any($).agent.spawn({ prompt: 'go on', description: 'd', subagentType: 'x', resume: { agentId: 'old' } })
+  await w.clock.settle()
+  expect(w.get('slot').length).toBe(1)
+  await any($).agent.spawn({ prompt: 'p', description: 'look', subagentType: 'x' })
+  await w.clock.settle()
+  expect(w.get('slot').length).toBe(0)
+})

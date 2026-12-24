@@ -2,6 +2,7 @@ import { EARLY, QUIET, STALE } from './shape'
 import type { Hist, Mode, Win } from './shape'
 import type { Verdict } from './judge'
 import type { Words } from './words'
+import type { Short } from './why'
 
 const pct = (x: number) => `${Math.round(x)}%`
 export function span(min: number, w: Words): string {
@@ -22,6 +23,9 @@ export type View = {
   top: number // the ceiling
   sessions: number
   waiting: { what: string; t: number }[]
+  hold: string // why nobody should be added, or nothing
+  stuck: number // minutes the percent has stood under agents at work, or 0
+  short: Short | undefined // of the last window recorded
 }
 
 export function status(v: View, w: Words): string {
@@ -43,6 +47,8 @@ export function status(v: View, w: Words): string {
   }
   lines.push(w.agents(v.mine, v.total, v.sessions))
   if (x.know && v.mode !== 'log') lines.push(w.fit(x.can))
+  if (v.mode !== 'log' && v.hold !== '') lines.push(v.hold)
+  if (v.mode !== 'log' && v.stuck > 0) lines.push(w.hung(span(v.stuck, w)))
   if (!x.know && v.mode === 'auto' && v.until <= v.now) lines.push(w.top(v.top))
   if (v.waiting.length > 0) {
     lines.push(w.waits(v.waiting.length))
@@ -55,10 +61,22 @@ export function status(v: View, w: Words): string {
     lines.push(last.map(r => pct(r[1]) + (r[5] > 0 ? ` (${w.idle(span(r[5], w))})` : '') + (r[10] & (EARLY | QUIET | STALE) ? '*' : '')).join(', '))
     if (last.some(r => r[10] & (EARLY | QUIET | STALE))) lines.push(w.star)
   }
+  if (v.mode !== 'log' && v.short !== undefined) lines.push(shortLine(v.short, w))
   const told = rows.filter(r => r[13] >= 1)
   if (told.length > 0) lines.push(w.error((told.reduce((s, r) => s + Math.abs(r[12]), 0) / told.length).toFixed(1), told.length))
   if (v.mode === 'auto' && v.win !== undefined) lines.push(w.own(v.win.did[2]))
   return lines.join('\n')
+}
+
+function shortLine(s: Short, w: Words): string {
+  const seen = [
+    s.watched < 240 ? w.sWatched(s.watched) : '',
+    s.cap > 0 ? w.sCap(span(s.cap, w)) : '',
+    s.crawled > 0 ? w.sSlow(s.crawled) : '',
+    s.quiet ? w.sQuiet : '',
+    w.sAgents(s.agents, s.top),
+  ]
+  return w.short(s.short, seen.filter(x => x !== '').join('; '))
 }
 
 /** The one line under the prompt; none while there is nothing to say. */

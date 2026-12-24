@@ -7,7 +7,7 @@ import { ours, reading, record, recordWeek, rowOf, step } from './journal'
 import type { Crew } from './journal'
 import { advise, judge } from './judge'
 import type { Advice, Verdict } from './judge'
-import { goal, learn, plain as firstPrice } from './pace'
+import { goal, learn, plain as firstPrice, priceOf } from './pace'
 import { SPAN, against, ended, isLoad, kindOf, note, strained, stuck, sum, teach, worth } from './load'
 import type { Away, Ran } from './load'
 import { QUEUED, TWIN, PATIENCE, almost, bare, dropped, failed, give, isPlaces, plain, take, tooLong } from './queue'
@@ -15,7 +15,9 @@ import { HEARTBEAT, MIXED, MODES, SILENT, TARGET, isBeat, isCal, isHist, isWin }
 import type { Limit, Mode, Settings, Win } from './shape'
 import { load, swap } from './store'
 import { line, span, status } from './text'
-import { words } from './words'
+import { crawling, flat, holdBack, hung, shortfall } from './why'
+import type { Flat, Hold } from './why'
+import { held as reason, words } from './words'
 import type { Words } from './words'
 
 const me = atom({ plugin: 'rubato', key: 'me' } as const, { id: '', busy: false } as Me, { shape: 'me-1' })
@@ -68,9 +70,12 @@ let fresh = 0
 let worked: [number, number][] = []
 let noted = 0
 // manual
-let last: Advice = 'unknown'
+/** The advice, or what stands in its way. */
+type Told = Advice | Hold | 'hung'
+let last: Told = 'unknown'
 let since = 0
-let said: Advice = 'fine'
+let said: Told = 'fine'
+let still: Flat | undefined
 let spoke = 0
 
 const minutes = async ($: EngineInterface) => (await $.clock.now()) / 60_000
@@ -78,13 +83,15 @@ const minutes = async ($: EngineInterface) => (await $.clock.now()) / 60_000
 const FIRST: Mode = 'log'
 const settings = async ($: EngineInterface): Promise<Cfg> => (await load($, 'cfg', isCfg)) ?? { mode: FIRST }
 
-async function mine($: EngineInterface): Promise<{ m: number; n: number; still: number }> {
+async function mine($: EngineInterface): Promise<{ m: number; n: number; still: number; parked: number }> {
   const list = await $.agent.list()
   return {
     m: (await read($, me)).busy && !waiting ? 1 : 0,
     n: list.filter(x => x.status === 'running').length + flows.size,
     // They spend nothing now, and will again: the ceiling counts them.
     still: list.filter(x => x.status === 'pending' || x.status === 'waiting').length,
+    // These stand in work of their own, and will spend again without being asked.
+    parked: list.filter(x => x.status === 'waiting').length,
   }
 }
 
@@ -179,8 +186,9 @@ async function look($: EngineInterface, limits: readonly Limit[], fresh: boolean
     }
     break
   }
-  await weigh($, now, (await mine($)).n)
-  await show($, how, now, all.n)
+  const own = await mine($)
+  await weigh($, now, own.n)
+  await show($, how, now, all.n, own.parked)
 }
 
 function finished(t: number, s: number, kind: number, agent: boolean): void {
@@ -211,19 +219,36 @@ async function weigh($: EngineInterface, now: number, n: number): Promise<void> 
   })
 }
 
-/** The line under the prompt, and in `manual` a word when the advice changes and stays. */
-async function show($: EngineInterface, how: Cfg, now: number, n: number): Promise<void> {
+/** What stands against the plain advice: a reason to add nobody, or an agent that may be stuck. */
+async function doubts($: EngineInterface, now: number, v: Verdict, n: number, parked: number) {
+  const win = await known($, now)
+  const price = win === undefined ? null : priceOf(await load($, 'cal', isCal), win)
+  const hold = v.know && v.can > n ? holdBack(v.left, n, parked, crawling((await load($, 'cmd', isLoad))?.log, now)) : null
+  return { win, hold, stuck: hung(still, price?.c ?? null, now) }
+}
+
+/** The line under the prompt, and a word when the advice changes and stays: in `auto` only of a stuck agent. */
+async function show($: EngineInterface, how: Cfg, now: number, n: number, parked: number): Promise<void> {
   if (how.mode === 'log') return $.ui.status(undefined)
   const v = await verdict($, now, n)
-  $.ui.status(line(v, n, held.length, w))
-  const kind = advise(v, n)
+  still = flat(still, await known($, now), n, now)
+  const { hold, stuck } = await doubts($, now, v, n, parked)
+  const why = hold === null ? '' : reason(hold, parked, w)
+  const text = line(v, n, held.length, w)
+  const extra = [why, stuck > 0 ? w.hung(span(stuck, w)) : ''].filter(x => x !== '').join(' ')
+  $.ui.status(extra === '' ? text : text === undefined ? `Rubato: ${extra}` : `${text}. ${extra}`)
+  const kind: Told = stuck > 0 ? 'hung' : (hold ?? advise(v, n))
   if (kind !== last) since = now
   // The same for a minute, and not again within a quarter of an hour: a number between two values does not flicker.
-  if (how.mode === 'manual' && v.know && now - since >= 1 && kind !== said && now - spoke >= 15) {
+  if ((v.know || kind === 'hung') && now - since >= 1 && kind !== said && now - spoke >= 15) {
     said = kind
-    if (kind !== 'fine') spoke = now
-    if (kind === 'more') $.ui.toast(w.more(v.can - n))
-    if (kind === 'fewer') $.ui.toast(w.fewer(n - v.can))
+    if (how.mode === 'manual' || kind === 'hung') {
+      if (kind !== 'fine') spoke = now
+      if (v.know && kind === 'more') $.ui.toast(w.more(v.can - n))
+      if (v.know && kind === 'fewer') $.ui.toast(w.fewer(n - v.can))
+      if (hold !== null && kind === hold) $.ui.toast(why)
+      if (kind === 'hung') $.ui.toast(w.hung(span(stuck, w)))
+    }
   }
   last = kind
 }
@@ -491,7 +516,8 @@ export const register: Register = (on, options) => {
     const ran = await next(e)
     if (e.workflow !== undefined && ran.agentId !== undefined) flows.add(ran.agentId)
     poke($)
-    if (!off && e.workflow === undefined) void seat($).catch(() => undefined)
+    // A resumed agent took no place: the one kept is for an agent still on its way.
+    if (!off && e.workflow === undefined && e.resume === undefined) void seat($).catch(() => undefined)
     return ran
   }).catch(($, e, next) => next(e))
 
@@ -582,10 +608,16 @@ export const register: Register = (on, options) => {
     const own = await mine($)
     const all = await crew($, now, own)
     const how = await settings($)
+    const v = await verdict($, now, all.n)
+    const { win, hold, stuck } = await doubts($, now, v, all.n, own.parked)
+    const hist = await load($, 'hist', isHist)
+    const row = hist?.rows.at(-1)
     return {
       text: status({
-        now, mode: how.mode, until: how.until ?? 0, win: await known($, now), spent: await weekFull($, now), hist: await load($, 'hist', isHist),
-        verdict: await verdict($, now, all.n), mine: own.n, total: all.n, top: set.agents, sessions: all.sessions, waiting: held,
+        now, mode: how.mode, until: how.until ?? 0, win, spent: await weekFull($, now), hist,
+        verdict: v, mine: own.n, total: all.n, top: set.agents, sessions: all.sessions, waiting: held,
+        hold: hold === null ? '' : reason(hold, own.parked, w), stuck,
+        short: row && shortfall(row, (await load($, 'cmd', isLoad))?.log),
       }, w),
     }
   })
