@@ -871,3 +871,32 @@ test('auto: crawling commands are not named: nothing is held for them yet', asyn
   expect(seen.line).not.toContain('Add no agents')
   expect(await say('')).not.toContain('Add no agents')
 })
+
+test('auto: a parent that waits for its child keeps its place under the ceiling', async ($, on) => {
+  // No prices yet: only the ceiling of five decides.
+  const { w, agent } = await auto(any($), on, { cal: null }, ['a', 'b', 'c'])
+  w.still = ['p']
+  w.other = [{ id: 'child', status: 'running', parentId: 'p' }]
+  expect(String((await agent()).deny)).toContain('Not an error')
+})
+
+for (const [name, log, learned] of [
+  ['while they still crawl', [[START / MIN, 2.5, 0.9, 5]], false],
+  ['with nothing on record', [], true],
+] as const) {
+  test(`commands 1.7 times their usual length, ${name}`, async ($, on) => {
+    const kinds = ['npm test', 'make all'].map((c, i) => [kindOf(c)!, 600, 9, 0, START / MIN + i])
+    const { w, measure } = await auto(any($), on, { cfg: { mode: 'log' }, cmd: { k: kinds, log } })
+    for (let i = 0; i < 7; i++) {
+      await any($).classic.PostToolUse({
+        hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: i % 2 ? 'npm test' : 'make all' },
+        tool_response: {}, tool_use_id: `u${i}`, agent_id: 'a', duration_ms: 1_020_000,
+      })
+      await w.clock.advance(5 * MIN)
+      await measure()
+    }
+    const { k, log: marks } = w.get('cmd')
+    expect(marks.at(-1)[1] >= 1.5).toBe(true)
+    expect(k.some((x: number[]) => x[1] !== 600)).toBe(learned)
+  })
+}

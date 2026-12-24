@@ -8,7 +8,7 @@ import type { Crew } from './journal'
 import { advise, judge } from './judge'
 import type { Advice, Verdict } from './judge'
 import { goal, learn, plain as firstPrice, priceOf } from './pace'
-import { SPAN, against, ended, isLoad, kindOf, note, strained, stuck, sum, teach, worth } from './load'
+import { SPAN, against, ended, isLoad, kindOf, note, stuck, sum, teach, worth } from './load'
 import type { Away, Ran } from './load'
 import { QUEUED, TWIN, PATIENCE, almost, bare, dropped, failed, give, isPlaces, plain, take, tooLong } from './queue'
 import { HEARTBEAT, MIXED, MODES, SILENT, TARGET, isBeat, isCal, isHist, isWin } from './shape'
@@ -91,7 +91,7 @@ async function mine($: EngineInterface): Promise<{ m: number; n: number; still: 
     m: (await read($, me)).busy && !waiting ? 1 : 0,
     n: list.filter(x => x.status === 'running').length + flows.size,
     // They spend nothing now, and will again: the ceiling counts them.
-    still: list.filter(x => x.status === 'pending' || x.status === 'waiting' && !live.has(x.id)).length,
+    still: list.filter(x => x.status === 'pending' || x.status === 'waiting').length,
     // These wait, for background work of their own or an approval, and will spend again without being asked.
     parked: list.filter(x => x.status === 'waiting' && !live.has(x.id)).length,
   }
@@ -214,10 +214,9 @@ async function weigh($: EngineInterface, now: number, n: number): Promise<void> 
     const kinds = old?.k ?? []
     ran = ran.map(x => (x.x === 0 ? { ...x, x: against(kinds, x.kind, x.s) } : x)).filter(x => now - x.t < SPAN)
     const x = sum([...ran, ...stuck(away.values(), kinds, now)], now, agents)
-    return {
-      k: strained(x) ? kinds : late.reduce((k, c) => teach(k, c.kind, c.s, now), kinds),
-      log: x === undefined ? (old?.log ?? []) : note(old?.log ?? [], now, x),
-    }
+    const log = x === undefined ? (old?.log ?? []) : note(old?.log ?? [], now, x)
+    // Nothing is learned while the record says they crawl, down to where that ends.
+    return { k: crawling(log, now) ? kinds : late.reduce((k, c) => teach(k, c.kind, c.s, now), kinds), log }
   })
 }
 
