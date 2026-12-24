@@ -1,6 +1,6 @@
 # Rubato
 
-Experimental, 0.1.2. A plugin for Claude Code that paces background agents, so that the five-hour usage limit is neither exhausted early nor left unused.
+Experimental, 0.1.3. A plugin for Claude Code that paces background agents, so that the five-hour usage limit is neither exhausted early nor left unused.
 
 ## Modes
 
