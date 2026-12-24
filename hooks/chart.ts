@@ -1,4 +1,4 @@
-// What was left at each reset: a drawing for the surfaces that have one, lines of text for the terminal.
+// What was left at each reset: a drawing, or lines of text for the terminal.
 import { EARLY, QUIET } from './shape'
 import type { Hist, Row } from './shape'
 import type { Words } from './words'
@@ -17,7 +17,7 @@ const why = (x: Row, w: Words) =>
   x[5] > 0 ? w.out(x[5]) : x[10] & EARLY ? w.early : x[10] & QUIET ? w.quiet : ''
 const says = (x: Row, w: Words) => [`${when(x[0])}: ${w.left(`${left(x[1])}%`)}`, why(x, w)].filter(s => s !== '').join(', ')
 
-/** Colors stand on a light and on a dark background alike, so nothing has to know the theme. */
+/** Colors for a light and a dark background alike. */
 const STYLE =
   '<style>text{font:11px system-ui,sans-serif;fill:#7a7a7a}.w,.k{fill:#3580dd}.log{fill-opacity:.4}' +
   '.off{fill:none;stroke:#7a7a7a;stroke-opacity:.6}.out{fill:#dc3c3d}.band{fill:#7a7a7a;fill-opacity:.22}' +
@@ -26,7 +26,6 @@ const W = 640
 const LEFT = 34
 const TOP = 12
 
-/** One row of columns on its own scale, from the baseline up. */
 function plot(at: number, height: number, slots: number, tall: number, draw: (x: number, y: (v: number) => number, wide: number) => string, name: string): string {
   const y = (v: number) => at + height - (Math.min(v, tall) / tall) * height
   const step = (W - LEFT) / slots
@@ -38,7 +37,6 @@ function plot(at: number, height: number, slots: number, tall: number, draw: (x:
     draw(step, y, wide)
   )
 }
-/** A column with its top corners rounded; at nothing left, none. */
 function column(kind: string, x: number, wide: number, top: number, base: number, tip: string): string {
   const r = Math.min(3, Math.max(0, base - top))
   const d = `M${x.toFixed(1)} ${base}V${(top + r).toFixed(1)}q0-${r} ${r}-${r}h${(wide - 2 * r).toFixed(1)}q${r} 0 ${r} ${r}V${base}z`

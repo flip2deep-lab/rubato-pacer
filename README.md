@@ -1,6 +1,6 @@
 # Rubato
 
-Experimental, 0.1.2. A plugin for Claude Code that paces background agents, so that the five-hour usage limit is neither exhausted early nor left unused.
+Experimental, 0.2.0. A plugin for Claude Code that paces background agents, so that the five-hour usage limit is neither exhausted early nor left unused.
 
 ## Modes
 
@@ -25,6 +25,10 @@ In `manual` and `auto` room for an agent is not always advice to start one: none
 
 With a plan named, `manual` and `auto` remind you when there is room, no agent of this session works or waits, more than 40 minutes are left to the reset and the plan has open tasks (`- [ ]`): after five minutes of that, at most once in 30 minutes, and not again until the open count or the five-hour window changes. When the list of tasks itself changes (marks do not count), Rubato asks you to name the plan again. It stays silent while the session waits for your answer. After a five-hour reset, before any new reading, it reminds once and says so. In `manual` nothing goes to Claude. In `auto`, if a turn is running, Claude gets the reminder inside it; sent in the last step of a turn, it may begin the next one, which `/rubato` counts among the turns Rubato started.
 
+## Without a five-hour limit
+
+Where Claude Code reports a weekly limit and no five-hour one, `/rubato` says in one line that Rubato is not used on this plan, and advises nothing. Before any reading it says only that there is none yet.
+
 ## Install
 
 Two commands, the catalog and then the plugin:
@@ -42,8 +46,9 @@ To remove it: close the other sessions (an open one would write again), `/rubato
 - The notices of finished background tasks are read for their number and outcome, passed on unchanged and not stored.
 - Of a command only a short hash of its kind and its usual duration are stored. The hash is not salted: somebody who has the file can guess common commands, such as `npm test`, from a word list.
 - The plan file you name with `/rubato plan` is read to count its tasks. Its absolute path, a number standing for the list of tasks and the time of the last reminder are kept in the session's memory only, not in the file below; in `auto` the reminder to Claude names the path.
+- With each window are kept, as numbers: the model codes (family and version, never another name) with their hours, the versions of Rubato and Claude Code, the system, whether the named plan had open tasks and how many were closed, and the minutes commands crawled. While a window is open it also holds, for a named plan, the number standing for its list and the open counts.
 - Everything else stored is numbers and random session marks. No prompts, paths, names or accounts. Nothing is sent anywhere.
-- One file in the settings folder of Claude Code, meant to stay under 64 KB (under 46 KB in the tests). A value Rubato cannot read is set aside there, not deleted.
+- One file in the settings folder of Claude Code, meant to stay under 64 KB (under 62 KB in the tests, eight weeks round the clock with four models). A value Rubato cannot read is set aside there, not deleted.
 
 ## Known limits
 

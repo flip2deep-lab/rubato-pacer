@@ -12,27 +12,29 @@ export function span(min: number, w: Words): string {
 
 export type View = {
   now: number
+  none: boolean
   mode: Mode
-  until: number // paused up to this minute, or 0
+  until: number // minute, or 0
   win: Win | undefined
-  spent: boolean // the weekly stop is reached
+  spent: boolean
   hist: Hist | undefined
   verdict: Verdict
   mine: number
   total: number
-  top: number // the ceiling
+  top: number
   sessions: number
   waiting: { what: string; t: number }[]
-  hold: string // why nobody should be added, or nothing
-  stuck: number // minutes the percent has stood under agents at work, or 0
-  short: Short | undefined // of the last window recorded
+  hold: string
+  stuck: number // minutes, or 0
+  short: Short | undefined
 }
 
 export function status(v: View, w: Words): string {
   const note = v.mode === 'log' ? w.records : v.until > v.now ? w.paused(span(v.until - v.now, w)) : ''
   const lines = [`Rubato: ${v.mode}${note === '' ? '' : ` (${note})`}`]
   const x = v.verdict
-  if (v.win === undefined || v.now >= v.win.r) {
+  if (v.none) lines.push(w.unused)
+  else if (v.win === undefined || v.now >= v.win.r) {
     lines.push(w.nothing)
     if (v.spent && v.mode === 'auto') lines.push(w.spent)
   } else {

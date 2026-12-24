@@ -24,14 +24,14 @@ export type Cal = { r: number; b0: number; s: Sums }
 /** minute, percent used, conversation-hours and agent-hours so far */
 export type Point = [number, number, number, number]
 export type Win = {
-  r: number // when it resets
+  r: number
   from: number // hours are counted from here
-  p0: number // and the percent was this
-  t: number // hours are counted up to here
-  p: number // the highest percent seen
-  at: number // when a reading last came
-  m: number // conversations working
-  n: number // agents running
+  p0: number // percent then
+  t: number // hours counted up to
+  p: number // highest percent
+  at: number // last reading
+  m: number
+  n: number
   H: number
   A: number
   Ha: number // the hours at the last reading below 100 %
@@ -39,35 +39,40 @@ export type Win = {
   seg: Point // where the current stretch began
   s: Sums // the stretches before it
   alone: [number, number] // hours without agents, points spent in them
-  goal: number // the percent it may take; below zero: to be found
+  goal: number // percent it may take; below zero: to be found
   full: number // when it reached 100 %, or 0
   hour: [...Point, number, number] | null // where it stood an hour before the reset, and the prices then
-  w: Reading | null // the weekly window
-  ws: number // weekly points spent
-  top: number // most agents at once
-  ss: number // most sessions at once
-  did: [number, number, number, number] // agents queued, started from the queue, turns Rubato started, agents queued and never started
+  w: Reading | null
+  ws: number
+  top: number
+  ss: number
+  did: [number, number, number, number] // queued, started, turns started, never started
   busy: number // the last minute somebody was at work, or 0
   mode: number // as MODES counts them if it was one all along, or MIXED
-  cap: number // minutes in which only the ceiling kept more agents from fitting
+  cap: number // minutes at the ceiling alone
+  x?: About
 }
+/** A model's code, conversations and agents of it at work now, and their hours. */
+export type By = [number, number, number, number, number]
+/** `plans`: number standing for a list of tasks, open when first seen, fewest since. */
+export type About = { by: By[]; stamp: number[]; plans: [number, number, number][]; changed: number }
 /** The mode changed inside the window, or there was a pause. */
 export const MIXED = 3
 export const EARLY = 1 // closed before its reset: another account or plan
 export const QUIET = 2 // nobody worked in the last hour
 export const STALE = 4 // the last reading came over 15 minutes before the reset
-/** reset, used, weekly %, weekly points spent, mode, idle minutes, H, A, most agents, most sessions, marks,
- * goal, error of the forecast an hour before, points it expected, percent when first seen,
- * agents queued, started from the queue, turns Rubato started, agents queued and never started,
- * minutes of the window that were watched, age of the last reading at the reset, minutes at the ceiling */
+/** reset, used, week %, week points, mode, minutes from 100 % to reset, H, A, most agents, most sessions, marks,
+ * goal, forecast error, expected, first percent, queued, started, own turns, never started, minutes watched,
+ * age of last reading, minutes at ceiling; then `more` of about.ts */
 export type Row = [
   number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number,
   number, number, number, number,
+  ...number[],
 ]
 /** week number, windows, sum of used, sum of idle minutes */
 export type Week = [number, number, number, number]
 export type Hist = { rows: Row[]; weeks: Week[]; resets: [number, number][] }
-export type Beat = { t: number; m: number; n: number }
+export type Beat = { t: number; m: number; n: number; by?: [number, number, number][] }
 
 const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
 const nums = (x: unknown, size: number): boolean => Array.isArray(x) && x.length === size && x.every(num)
@@ -79,6 +84,7 @@ export function isWin(x: unknown): x is Win {
     ['r', 'from', 'p0', 't', 'p', 'at', 'm', 'n', 'H', 'A', 'Ha', 'Aa', 'goal', 'full', 'ws', 'top', 'ss', 'busy', 'mode', 'cap'].every(k => num(x[k])) &&
     nums(x.seg, 4) && nums(x.s, 5) && nums(x.alone, 2) && nums(x.did, 4) &&
     (x.hour === null || nums(x.hour, 6)) &&
+    (x.x === undefined || (obj(x.x) && Array.isArray(x.x.by) && x.x.by.every(q => nums(q, 5)) && Array.isArray(x.x.plans) && Array.isArray(x.x.stamp))) &&
     (x.w === null || (obj(x.w) && num(x.w.r) && num(x.w.p)))
   )
 }

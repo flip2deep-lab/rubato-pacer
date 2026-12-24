@@ -1,4 +1,5 @@
 import { atom, read, update } from 'claude-code'
+import { codeOf, systemOf, tally, versionOf } from './about'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Held, Me, Plan } from '../types'
@@ -22,16 +23,14 @@ import { held as reason, words } from './words'
 import type { Words } from './words'
 
 const me = atom({ plugin: 'rubato', key: 'me' } as const, { id: '', busy: false } as Me, { shape: 'me-1' })
-/** The queue, for when the module is loaded anew: `held` is what it works with. */
 const queued = atom({ plugin: 'rubato', key: 'held' } as const, [] as Held[], { shape: 'held-1' })
 const keep = ($: EngineInterface) => update($, queued, () => [...held]).catch(() => undefined)
-/** The plan stays in the session's memory: its file's path is never stored. */
+/** Kept in the session's memory only. */
 const NONE: Plan = { path: '', hash: 0, asked: false, said: '', at: 0 }
 const agreed = atom({ plugin: 'rubato', key: 'plan' } as const, NONE, { shape: 'plan-1' })
 const PANE = 'rubato-chart'
-/** Near the limit: time to save the work. */
 const ALMOST = 95
-/** At most one turn of Rubato's own in so many minutes. */
+/** Minutes between turns of its own. */
 const WAKE = 30
 
 type Cfg = { mode: Mode; until?: number }
@@ -43,28 +42,29 @@ const between = (x: unknown, low: number, high: number, or: number) =>
 
 let set: Settings = { target: TARGET, agents: 5, week: 98 }
 let w: Words = words('en')
-/** Agents of workflows, which `$.agent.list()` leaves out. */
-const flows = new Set<string>()
+/** Agents of workflows, which `$.agent.list()` leaves out: their models' codes. */
+const flows = new Map<string, number>()
+let stamped: number[] | undefined
 let waiting = false
 let off = false
 let headless = false
-let sent = { t: 0, m: -1, n: -1 }
+let sent = { t: 0, m: -1, n: -1, by: '' }
 let poked = false
 let tail: Promise<unknown> = Promise.resolve()
 // auto
 let held: Held[] = []
 let pumping = false
-/** Agents asked for by `start` and not answered yet: a question of permission may stand in the way. */
+/** Asked for by `start`, not answered yet. */
 let starting = 0
 let ticking = false
 let did: [number, number, number, number] = [0, 0, 0, 0]
 let news: string[] = []
 let woke = 0
-/** The window in which Claude was asked, by a turn of its own, about what waited too long. */
+/** The window in which a turn asked about what waited too long. */
 let asked = -1
 let gate: Promise<unknown> = Promise.resolve()
 let warned = 0
-/** The last weekly number this session was told, its reset maybe behind us. */
+/** The last weekly reading told. */
 let weekly: ReturnType<typeof reading> = null
 // how the computer keeps up
 let ran: Ran[] = []
@@ -74,17 +74,17 @@ let fresh = 0
 let worked: [number, number][] = []
 let noted = 0
 // manual
-/** The advice, or what stands in its way. */
 type Told = Advice | Hold | 'hung'
 let last: Told = 'unknown'
 let since = 0
 let said: Told = 'fine'
 let still: Flat | undefined
-/** Since when there is room and nobody at work, or 0. */
+/** Since when there is room and nobody works, or 0. */
 let idle = 0
-/** The reset of the last window this session saw running. */
+/** Reset of the last window seen running. */
 let past = 0
-/** The reminder last handed to Claude, until a turn begins with it. */
+let hadFive = false
+/** The reminder no turn has begun with yet. */
 let nudged = ''
 let spoke = 0
 
@@ -93,30 +93,37 @@ const minutes = async ($: EngineInterface) => (await $.clock.now()) / 60_000
 const FIRST: Mode = 'log'
 const settings = async ($: EngineInterface): Promise<Cfg> => (await load($, 'cfg', isCfg)) ?? { mode: FIRST }
 
-async function mine($: EngineInterface): Promise<{ m: number; n: number; still: number; parked: number }> {
+async function mine($: EngineInterface) {
   const list = await $.agent.list()
-  // A parent waiting for its own agent stands in no work of its own: that agent is counted instead.
+  // A parent waiting for its agent does not work: the agent is counted.
   const live = new Set(list.filter(x => ['pending', 'running', 'waiting'].includes(x.status)).map(x => x.parentId))
+  const m = (await read($, me)).busy && !waiting ? 1 : 0
+  const running = list.filter(x => x.status === 'running')
+  const by = tally([
+    ...(m ? [[codeOf(await $.session.model().catch(() => undefined)), 1, 0] as const] : []),
+    ...[...running.map(x => codeOf(x.model)), ...flows.values()].map(code => [code, 0, 1] as const),
+  ])
   return {
-    m: (await read($, me)).busy && !waiting ? 1 : 0,
-    n: list.filter(x => x.status === 'running').length + flows.size,
-    // They spend nothing now, and will again: the ceiling counts them.
+    m, by,
+    n: running.length + flows.size,
+    // For the ceiling.
     still: list.filter(x => x.status === 'pending' || x.status === 'waiting').length,
-    // These wait, for background work of their own or an approval, and will spend again without being asked.
+    // Waiting for background work or an approval.
     parked: list.filter(x => x.status === 'waiting' && !live.has(x.id)).length,
   }
 }
 
-/** Says this session is alive, and adds up the ones that are. */
-async function crew($: EngineInterface, now: number, own: { m: number; n: number }): Promise<Crew> {
+async function crew($: EngineInterface, now: number, own: { m: number; n: number; by: [number, number, number][] }): Promise<Crew> {
   let { id } = await read($, me)
   if (id === '') id = (await update($, me, named)).id
   const active = own.m + own.n > 0
-  if (own.m !== sent.m || own.n !== sent.n || (active && now - sent.t >= HEARTBEAT - 0.5)) {
-    sent = { t: now, m: own.m, n: own.n }
-    await $.store.set(`s:${id}`, { t: Math.round(now * 10) / 10, m: own.m, n: own.n })
+  const by = JSON.stringify(own.by)
+  if (own.m !== sent.m || own.n !== sent.n || by !== sent.by || (active && now - sent.t >= HEARTBEAT - 0.5)) {
+    sent = { t: now, m: own.m, n: own.n, by }
+    await $.store.set(`s:${id}`, { t: Math.round(now * 10) / 10, m: own.m, n: own.n, by: own.by })
   }
   const all = { m: own.m, n: own.n, sessions: 1 }
+  const models = [...own.by]
   for (const key of (await $.store.keys()).filter(isId)) {
     if (key === `s:${id}`) continue
     const beat = await load($, key, isBeat)
@@ -125,9 +132,11 @@ async function crew($: EngineInterface, now: number, own: { m: number; n: number
       all.m += beat.m
       all.n += beat.n
       all.sessions += 1
+      // An older version says no models.
+      models.push(...(Array.isArray(beat.by) ? beat.by : [[0, beat.m, beat.n] as [number, number, number]]))
     }
   }
-  return all
+  return { ...all, by: tally(models) }
 }
 
 /** The window of the five hours, if it is this account's. */
@@ -148,8 +157,15 @@ const named = (x: Me): Me => (x.id === '' ? { ...x, id: Math.random().toString(3
 async function look($: EngineInterface, limits: readonly Limit[], fresh: boolean, moved: boolean): Promise<void> {
   if (off) return
   const now = await minutes($)
+  hadFive ||= limits.some(x => x.kind === 'five_hour')
   const seen = { five: reading(limits, 'five_hour', now), week: reading(limits, 'seven_day', now), fresh, moved }
-  const all = await crew($, now, await mine($))
+  const plan = await read($, agreed)
+  const file = plan.path === '' ? undefined : await readPlan($, plan.path)
+  const all: Crew = {
+    ...(await crew($, now, await mine($))),
+    stamp: await stamp($),
+    plan: file && { hash: file.hash, open: file.open, changed: file.hash !== plan.hash },
+  }
   const how = await settings($)
   for (let i = 0; i < 3; i++) {
     const kept = await $.store.get('win', { isVersioned: true })
@@ -158,9 +174,10 @@ async function look($: EngineInterface, limits: readonly Limit[], fresh: boolean
     const next = step(old, now, all, seen, await load($, 'cal', isCal))
     const { ended } = next
     let { win } = next
-    // The row first: whoever loses the race for `win` finds it already there.
+    // The row first: who loses the race for `win` finds it there.
     if (ended !== undefined) {
-      await swap($, 'hist', isHist, h => record(h, rowOf(ended, how.mode), now))
+      const crawls = (await load($, 'cmd', isLoad))?.log
+      await swap($, 'hist', isHist, h => record(h, rowOf(ended, how.mode, crawls), now))
       // Another account or plan: its prices are not these.
       if (ended.early) await $.store.delete('cal')
       else if (ended.win.H + ended.win.A > 0) {
@@ -212,7 +229,7 @@ function finished(t: number, s: number, kind: number, agent: boolean): void {
 /** Every half hour with commands in it: what was usual, and how far from it this one was. */
 async function weigh($: EngineInterface, now: number, n: number): Promise<void> {
   worked = [...worked.filter(x => now - x[0] < SPAN), [now, n]]
-  // The first half hour is waited for: one command alone would be learned before it is weighed.
+  // Waits half an hour, so one command is not learned before it is weighed.
   if (noted === 0) noted = now
   if ((fresh === 0 && away.size === 0) || now - noted < SPAN) return
   noted = now
@@ -225,7 +242,7 @@ async function weigh($: EngineInterface, now: number, n: number): Promise<void> 
     ran = ran.map(x => (x.x === 0 ? { ...x, x: against(kinds, x.kind, x.s) } : x)).filter(x => now - x.t < SPAN)
     const x = sum([...ran, ...stuck(away.values(), kinds, now)], now, agents)
     const log = x === undefined ? (old?.log ?? []) : note(old?.log ?? [], now, x)
-    // Nothing is learned while the record says they crawl, down to where that ends.
+    // Nothing is learned while commands crawl.
     return { k: crawling(log, now) ? kinds : late.reduce((k, c) => teach(k, c.kind, c.s, now), kinds), log }
   })
 }
@@ -234,26 +251,34 @@ async function weigh($: EngineInterface, now: number, n: number): Promise<void> 
 async function doubts($: EngineInterface, mode: Mode, now: number, v: Verdict, n: number, parked: number) {
   const win = await known($, now)
   const price = win === undefined ? null : priceOf(await load($, 'cal', isCal), win)
-  // Crawling commands are only named to a person: nothing is held for them until the record has been checked.
+  // Crawling is only named to a person: the record is not yet checked.
   const crawl = mode === 'manual' && crawling((await load($, 'cmd', isLoad))?.log, now)
   const hold = v.know && v.can > n ? holdBack(v.left, n, parked, crawl) : null
   return { win, hold, stuck: hung(still, price?.c ?? null, now) }
 }
 
-/** The plan's tasks as its file has them now; undefined when it cannot be read. */
-async function readPlan($: EngineInterface, path: string): Promise<ReturnType<typeof tasks> | undefined> {
-  // A read that never answers must hold neither the looks nor the command.
+async function readText($: EngineInterface, path: string): Promise<string | undefined> {
+  // A read that never answers holds nothing up.
   const late = new Promise<undefined>(done => $.clock.after(2_000, () => done(undefined)))
-  try {
-    const text = await Promise.race([$.fs.read(path), late])
-    return text === undefined ? undefined : tasks(text)
-  } catch {
-    return undefined
-  }
+  return Promise.race([$.fs.read(path), late]).catch(() => undefined)
+}
+async function readPlan($: EngineInterface, path: string): Promise<ReturnType<typeof tasks> | undefined> {
+  const text = await readText($, path)
+  return text === undefined ? undefined : tasks(text)
 }
 
-/** A word when the session stands although the limit has room and the agreed plan has open tasks. It starts
- * nothing: the person is told, and in `auto` Claude inside a turn that runs anyway. */
+/** Versions of Rubato and Claude Code, and the system; 0 for what cannot be had. */
+async function stamp($: EngineInterface): Promise<number[]> {
+  const none = () => 0
+  return (stamped ??= await Promise.all([
+    readText($, `${$.plugin.root}/.claude-plugin/plugin.json`).then(x => versionOf(JSON.parse(x!).version)).catch(none),
+    $.session.version().then(x => versionOf(x.version), none),
+    $.session.info().then(x => systemOf(x.platform), none),
+  ]))
+}
+
+/** Says that the session stands with room and open tasks. It starts nothing: the person is told,
+  * and in `auto` Claude inside a running turn. */
 async function remind($: EngineInterface, how: Cfg, now: number, free: boolean, reset: number): Promise<void> {
   const plan = await read($, agreed)
   if (!free || plan.path === '') {
@@ -265,7 +290,7 @@ async function remind($: EngineInterface, how: Cfg, now: number, free: boolean, 
   const file = await readPlan($, plan.path)
   if (file === undefined) return
   if (file.hash !== plan.hash) {
-    // Whether the new list is agreed to is the person's word, not ours.
+    // Agreeing to the new list is the person's word.
     if (plan.asked) return
     await update($, agreed, x => ({ ...x, asked: true, at: now }))
     return $.ui.toast(w.planChanged)
@@ -274,7 +299,7 @@ async function remind($: EngineInterface, how: Cfg, now: number, free: boolean, 
   // The same plan, as far done, in the same window: nothing new to say.
   const said = reset > 0 ? `after ${reset} ${file.open}` : `${file.open} ${past}`
   if (said === plan.said) return
-  // The word given after the reset, before any reading, was the new window's word, for as many open tasks.
+  // The word after the reset, before a reading, was the new window's, for as many open tasks.
   const first = reset === 0 && plan.said.startsWith('after ') && plan.said.endsWith(` ${file.open}`)
   await update($, agreed, x => ({ ...x, asked: false, said, at: first ? x.at : now }))
   if (first) return
@@ -287,14 +312,14 @@ async function remind($: EngineInterface, how: Cfg, now: number, free: boolean, 
   }
 }
 
-/** `/rubato plan [<file> | off]`: the person names the plan they agreed to. */
+/** `/rubato plan [<file> | off]` */
 async function name($: EngineInterface, path: string): Promise<string> {
   if (path === 'off') {
     await update($, agreed, () => NONE)
     return w.planOff
   }
   if (path === '') return (await told($)) ?? w.planNone
-  // Once and for all: the session may change its directory, and the plan is this file.
+  // The session may change its directory.
   const full = /^([a-z]:)?[\\/]/i.test(path) ? path : `${await $.session.cwd()}/${path}`
   const x = await readPlan($, full)
   if (x === undefined) return w.planUnread
@@ -304,7 +329,6 @@ async function name($: EngineInterface, path: string): Promise<string> {
   return w.planAgreed(x.open, x.items)
 }
 
-/** The plan in one line, if one was named. */
 async function told($: EngineInterface): Promise<string | undefined> {
   const plan = await read($, agreed)
   if (plan.path === '') return undefined
@@ -312,7 +336,7 @@ async function told($: EngineInterface): Promise<string | undefined> {
   return x === undefined ? w.planUnread : x.hash !== plan.hash ? w.planChanged : w.planAgreed(x.open, x.items)
 }
 
-/** The line under the prompt, and a word when the advice changes and stays: in `auto` only of a stuck agent. */
+/** The status line, and a toast when changed advice stays: in `auto` only of a stuck agent. */
 async function show($: EngineInterface, how: Cfg, now: number, n: number, own: { n: number; still: number; parked: number }): Promise<void> {
   if (how.mode === 'log') {
     idle = 0
@@ -331,7 +355,7 @@ async function show($: EngineInterface, how: Cfg, now: number, n: number, own: {
   $.ui.status(extra === '' ? text : text === undefined ? `Rubato: ${extra}` : `${text}. ${extra}`)
   const kind: Told = stuck > 0 ? 'hung' : (hold ?? advise(v, n))
   if (kind !== last) since = now
-  // The same for a minute, and not again within a quarter of an hour: a number between two values does not flicker.
+  // Stands a minute, and not again within a quarter of an hour: no flicker.
   if ((v.know || kind === 'hung') && now - since >= 1 && kind !== said && now - spoke >= 15) {
     const shown = how.mode === 'manual' || kind === 'hung'
     // What was not shown is not said: a change to `manual` brings it.
@@ -345,15 +369,15 @@ async function show($: EngineInterface, how: Cfg, now: number, n: number, own: {
     }
   }
   last = kind
-  // Nobody is reminded over a question they have not answered.
+  // Not over an unanswered question.
   const nobody = own.n === 0 && own.still === 0 && held.length === 0 && !paused(how, now) && !waiting
   const room = v.know && v.can > n && hold === null && stuck === 0
-  // Past the reset with no reading of the new window yet, the limit is free unless the week is spent.
+  // Past the reset, with no reading yet, the limit is free unless the week is spent.
   const reset = !running && past > 0 && now >= past && !(await weekFull($, now)) ? past : 0
   await remind($, how, now, nobody && (room || reset > 0), reset)
 }
 
-/** Looks run one after another; a failed one is dropped, and the next starts clean. */
+/** Looks run one after another; a failed one is dropped. */
 function queue($: EngineInterface, limits?: readonly Limit[], moved = false): Promise<unknown> {
   tail = tail
     .then(async () => look($, limits ?? (await $.session.usage()).rateLimits, limits !== undefined, moved))
@@ -376,19 +400,19 @@ function poke($: EngineInterface): void {
 const paused = (how: Cfg, now: number) => (how.until ?? 0) > now
 const free = (how: Cfg, now: number) => off || how.mode !== 'auto' || paused(how, now)
 
-/** Whether the weekly stop is reached. Asked of the engine, not of `win`: between two five-hour windows there is
- * none, and the week goes on. What is recorded does not count: it may be another account's. */
+/** Asked of the engine, not of `win`: between windows there is none, and a recorded week may be
+  * another account's. */
 async function weekFull($: EngineInterface, now: number): Promise<boolean> {
   const limits = (await $.session.usage()).rateLimits
-  // Limits without a week are an account that has none; no limits at all may only be a gap between two answers.
+  // No limits at all may be a gap between two answers.
   if (limits.length > 0) weekly = reading(limits, 'seven_day', 0)
   return weekly !== null && now < weekly.r && weekly.p >= set.week
 }
 
-/** Takes a place for one more agent: true when it may start. The ceiling and the weekly stop are the person's own
- * word and need no prices; what fits the five-hour limit counts once it is known. */
+/** True when one more agent may start. Ceiling and weekly stop are the person's word; the five-hour
+  * limit counts once prices are known. */
 function admit($: EngineInterface, now: number): Promise<boolean> {
-  // One after another: ten calls in one message would all lose the race for a place, and all start.
+  // In turn: ten calls of one message must not all take the same place.
   const one = gate.then(() => place($, now))
   gate = one.catch(() => undefined)
   return one
@@ -422,7 +446,7 @@ async function hold($: EngineInterface, e: Record<string, unknown>): Promise<str
   if (free(await settings($), now) || !(await $.agent.limits()).isBackgroundEnabled) return false
   // A `-p` run ends with its turn: what waits there would never start.
   if (headless && (await $.session.surfaces()).length === 0) return false
-  // The very same call waits once, and Claude is told so: it must not wait for two reports.
+  // The same call waits once.
   if (held.some(x => JSON.stringify(x.input) === JSON.stringify(bare(e)))) return TWIN
   // Whoever came first goes first.
   if (held.length === 0 && (await admit($, now))) return false
@@ -430,14 +454,14 @@ async function hold($: EngineInterface, e: Record<string, unknown>): Promise<str
   const one = { what, t: now, input: bare(e) }
   $.ui.toast(w.held(what))
   poke($)
-  // Last: if anything above failed, the agent starts, and must not wait here as well.
+  // Last: if anything above failed, the agent starts, and must not wait too.
   held.push(one)
   did[0] += 1
   await keep($)
   return QUEUED
 }
 
-/** Starts a waiting agent as Claude's own call: the same rules and questions of permission apply. */
+/** Claude's own rules and permissions apply. */
 async function start($: EngineInterface, x: Held): Promise<void> {
   starting += 1
   try {
@@ -458,7 +482,7 @@ async function start($: EngineInterface, x: Held): Promise<void> {
   $.ui.toast(w.failed(x.what))
 }
 
-/** Starts what fits, in order; asks about what waited too long; `all` lets everything go. */
+/** Starts what fits, in order; `all` lets everything go. */
 async function pump($: EngineInterface, all = false): Promise<number> {
   let gone = 0
   if (pumping) return gone
@@ -497,8 +521,7 @@ async function pump($: EngineInterface, all = false): Promise<number> {
   return gone
 }
 
-/** Asks Claude whether the tasks are still wanted. A turn for it once a window at most, and none on a spent week:
- * there Claude would only queue them again, hour after hour. Else it is read with the next request. */
+/** A turn of its own once a window, none on a spent week; else read with the next request. */
 async function ask($: EngineInterface, now: number, text: string): Promise<void> {
   const win = await load($, 'win', isWin)
   const spent = await weekFull($, now)
@@ -508,7 +531,7 @@ async function ask($: EngineInterface, now: number, text: string): Promise<void>
   } else await $.session.append({ message: { type: 'user', content: [{ type: 'text', text }] } }).catch(() => undefined)
 }
 
-/** Tells Claude what it has to know: inside the running turn for nothing, else as a turn, seldom. */
+/** Inside the running turn, else as a turn, seldom. */
 async function tell($: EngineInterface): Promise<void> {
   if (news.length === 0) return
   const now = await minutes($)
@@ -552,7 +575,6 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   on('session.end', async ($, e, next) => {
-    // The conversation that asked for them is gone, and nobody else may read them.
     if (held.length > 0) {
       const gone = held.length
       held = []
@@ -587,7 +609,7 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   on('session.state', ($, e, next) => {
-    // Nothing runs, so no agent of a workflow does: one that broke off never says so.
+    // A broken-off workflow agent never says it ended.
     if (e.status === 'idle') flows.clear()
     const now = e.status === 'waiting'
     if (now !== waiting) {
@@ -619,7 +641,7 @@ export const register: Register = (on, options) => {
 
   on('agent.spawn', async ($, e, next) => {
     const ran = await next(e)
-    if (e.workflow !== undefined && ran.agentId !== undefined) flows.add(ran.agentId)
+    if (e.workflow !== undefined && ran.agentId !== undefined) flows.set(ran.agentId, codeOf(ran.model))
     poke($)
     // A resumed agent took no place: the one kept is for an agent still on its way.
     if (!off && e.workflow === undefined && e.resume === undefined) void seat($).catch(() => undefined)
@@ -627,7 +649,7 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
-    // Only the conversation's own new background agents wait; a plugin's call, Rubato's too, passes.
+    // Only the conversation's new background agents wait; a plugin's call passes.
     const own = e.agentId === undefined && next.origin.plugin === 'engine' && plain(e)
     const why = own ? await hold($, e).catch(() => false as const) : false
     if (why !== false) return { deny: why }
@@ -719,10 +741,13 @@ export const register: Register = (on, options) => {
     const { win, hold, stuck } = await doubts($, how.mode, now, v, all.n, own.parked)
     const hist = await load($, 'hist', isHist)
     const row = hist?.rows.at(-1)
+    const limits = (await $.session.usage()).rateLimits
+    // Never a five hours beside a week: there is none here. No limits at all: not known yet.
+    const none = !hadFive && limits.some(x => x.kind === 'seven_day') && !limits.some(x => x.kind === 'five_hour')
     const planned = how.mode === 'log' ? undefined : await told($)
     return {
       text: status({
-        now, mode: how.mode, until: how.until ?? 0, win, spent: await weekFull($, now), hist,
+        now, none, mode: how.mode, until: how.until ?? 0, win, spent: await weekFull($, now), hist,
         verdict: v, mine: own.n, total: all.n, top: set.agents, sessions: all.sessions, waiting: held,
         hold: hold === null ? '' : reason(hold, own.parked, w), stuck,
         short: row && shortfall(row, (await load($, 'cmd', isLoad))?.log),

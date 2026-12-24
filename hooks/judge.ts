@@ -10,13 +10,13 @@ export type Verdict =
   | { know: false; why: 'nothing' | 'learning' | 'old' }
   | {
       know: true
-      can: number // agents that fit, in all sessions together
+      can: number // agents that fit, all sessions
       goal: number
-      used: number // percent, carried to now
+      used: number
       end: number // percent at the reset, going on like this
-      sure: number // plus or minus
-      left: number // hours to the reset
-      full: number // hours until the limit is reached at this rate
+      sure: number
+      left: number // hours
+      full: number // hours to the limit
       by: 'goal' | 'week' | 'talk' // what sets the number: the goal, a weekly limit, or the conversations alone
     }
 

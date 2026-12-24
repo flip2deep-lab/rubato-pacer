@@ -6,8 +6,7 @@ export const APART = 30
 /** Minutes a session stands with room before it is reminded: between two agents there is always a moment. */
 export const IDLE = 5
 
-/** Of a plan file: a number standing for the list of tasks, how many there are and how many are open.
- * A task is a line with a check box outside a code block; what is in the box is no part of the list. */
+/** A task is a line with a check box outside a code block; the mark is no part of the list, hashed here. */
 export function tasks(text: string): { hash: number; items: number; open: number } {
   let [hash, items, open] = [2166136261, 0, 0]
   let code = false

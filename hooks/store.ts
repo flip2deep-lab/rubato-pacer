@@ -1,10 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
-/**
- * Reads, changes and writes one key while nobody else wrote it; three tries, then lets it go.
- * What `check` refuses is treated as unset and put aside as `<key>.bad`: it may be from another version.
- * `change` answers undefined to leave the key as it stands.
- */
+/** Changes one key while nobody else wrote it, three tries. What `check` refuses is put aside as `<key>.bad`;
+ * `change` answers undefined to leave the key. */
 export async function swap<T>(
   $: EngineInterface,
   key: string,

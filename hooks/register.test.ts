@@ -383,7 +383,8 @@ test('the row says how the window was watched: mode, minutes, age of the last nu
   await say('auto')
   await w.clock.advance(3 * HOUR)
   const [row] = w.get('hist').rows
-  expect(row.length).toBe(22)
+  // Nobody worked: no model is named after the seven facts.
+  expect(row.length).toBe(29)
   expect(row[4]).toBe(3)
   expect(Math.round(row[19] / 10)).toBe(18)
   expect(row[10] & 2).toBe(2)
@@ -1023,7 +1024,7 @@ test('the plan is the file that was named, wherever the session goes after', asy
   const { file, pass } = await planned(any($), on)
   file.cwd = '/elsewhere'
   await pass(10)
-  expect([...new Set(file.paths)]).toEqual(['/work/docs/my plan.md'])
+  expect([...new Set(file.paths.filter(x => !x.endsWith('plugin.json')))]).toEqual(['/work/docs/my plan.md'])
 })
 
 test('manual: nothing about the plan goes to Claude, in a running turn neither', async ($, on) => {
@@ -1149,3 +1150,51 @@ test('auto: a reminder that opens a turn of its own is counted', async ($, on) =
   await pass(2)
   expect(w.get('win').did[2]).toBe(1)
 })
+
+test('the window row tells the models, the versions, the system and the plan', async ($, on) => {
+  on('session.model', () => ({ value: 'claude-opus-4-5' }))
+  on('session.version', () => ({ value: { version: '2.1.355', base: '2.1.355' } }))
+  on('session.info', () => ({ value: { transcriptPath: '', platform: 'linux' } }))
+  const x = await planned(any($), on, { agree: false })
+  await x.say('plan docs/my plan.md')
+  x.w.other = [{ id: 'a', status: 'running', model: 'claude-haiku-4-5-20251001' }]
+  await any($).turn.start({ text: '', turnId: 't1' })
+  await x.pass(20)
+  x.file.text = PLAN.replace('- [ ] parse', '- [x] parse')
+  await x.pass(20)
+  await x.w.clock.advance(4 * HOUR)
+  const [row] = x.w.get('hist').rows
+  expect(row.slice(23, 27)).toEqual([2001355, 4, 1, 1])
+  expect(row.slice(29).filter((_: number, i: number) => i % 3 === 0).sort()).toEqual([10405, 30405])
+  // Numbers only.
+  expect(JSON.stringify(x.w.get('hist')).includes('claude')).toBe(false)
+})
+
+test('a plan of 0.1 rows and models of another session that says none', async ($, on) => {
+  const w = world(on, { 's:other': { t: START / MIN, m: 1, n: 1 } })
+  w.limits = limits(4, START + 5 * HOUR)
+  await any($).session.start(START_SESSION)
+  await w.clock.advance(2_000)
+  expect(w.get('win').x.by).toEqual([[0, 1, 1, 0, 0]])
+})
+
+for (const [name, given, unused] of [
+  ['a week and no five hours', [{ kind: 'seven_day', percentUsed: 30, resetsAt: iso(START + 90 * HOUR) }], true],
+  ['no reading at all yet', [], false],
+  ['both limits', limits(4, START + 5 * HOUR), false],
+] as const) {
+  test(`with ${name} /rubato ${unused ? 'says it is not used' : 'does not say it is unused'}`, async ($, on) => {
+    const w = world(on, { cfg: { mode: 'manual' } })
+    const toasts: string[] = []
+    on('ui.toast', (_: any, e: any) => { toasts.push(e.text); return { value: undefined } })
+    w.limits = [...given]
+    await any($).session.start(START_SESSION)
+    for (let i = 0; i < 5; i++) await w.clock.advance(MIN)
+    const told = (await any($).command.run({ command: 'rubato', args: '' })).text
+    expect(told.includes('not used')).toBe(unused)
+    if (unused) {
+      expect(told).not.toContain('No usage reading')
+      expect(toasts).toEqual([])
+    }
+  })
+}

@@ -1,8 +1,5 @@
-// Whether this computer keeps up: commands against their own usual length, and how long agents stand in them.
-// Recorded, and in `manual` named as a reason to add nobody; no agent is held by it until the record shows it can
-// be trusted.
+// Whether this computer keeps up: commands against their usual length. Told in `manual` only; holds nobody.
 
-/** Kinds of command remembered. */
 export const KINDS = 30
 /** Shorter ones tell nothing, seconds. */
 const SHORT = 5
@@ -10,16 +7,14 @@ const SHORT = 5
 const KNOWN = 5
 /** Minutes looked back over. */
 export const SPAN = 30
-/** Half-hours with commands in them that are kept: ten days of round-the-clock work, under 14 KB. */
+/** Half-hours kept: ten days round the clock, under 14 KB. */
 const KEPT = 480
 
 /** hash, usual seconds, times seen, share of lengths next to the usual one, minute last seen */
 export type Kind = [number, number, number, number, number]
-/** minute, how many times longer than usual, share of agent time spent in commands, commands it is told by;
- * all sessions together, one for each half hour */
+/** minute, times longer than usual, share of agent time in commands, commands; all sessions, by half hour */
 export type Mark = [number, number, number, number]
 export type Load = { k: Kind[]; log: Mark[] }
-/** minute it ended, seconds, kind, how many times its usual length (0: not known) and whether an agent ran it */
 /** A command sent to the background and not yet back. */
 export type Away = { t: number; kind: number; agent: boolean }
 export type Ran = { t: number; s: number; kind: number; x: number; agent: boolean }
@@ -32,7 +27,7 @@ export function isLoad(x: unknown): x is Load {
     Array.isArray(o.log) && o.log.every(q => nums(q, 4))
 }
 
-/** Program and subcommand, no paths and no arguments, as a number: the text itself is not kept. */
+/** Program and subcommand as a number: the text is not kept. */
 export function kindOf(command: string): number | undefined {
   for (const part of command.split(/&&|\|\||[;|\n]/)) {
     const all = part.trim().split(/\s+/).filter(x => x !== '')
@@ -56,7 +51,7 @@ export function against(kinds: readonly Kind[], kind: number, s: number): number
   return k === undefined || k[2] < KNOWN || k[3] >= 0.5 ? 0 : s / k[1]
 }
 
-/** Moves the usual length towards the median, by less the more is known, never to a standstill. */
+/** Moves the usual length towards the median. */
 export function teach(kinds: readonly Kind[], kind: number, s: number, now: number): Kind[] {
   const old = kinds.find(x => x[0] === kind)
   const rest = kinds.filter(x => x !== old)
@@ -70,7 +65,7 @@ export function teach(kinds: readonly Kind[], kind: number, s: number, now: numb
 const r1 = (x: number) => Math.round(x * 10) / 10
 
 type Told = { slow: number; stand: number; of: number }
-/** The last half hour in short; undefined while there is too little to go by. `agents`: hours they worked in it. */
+/** The last half hour; undefined with too little to go by. `agents`: their hours in it. */
 export function sum(ran: readonly Ran[], now: number, agents: number): Told | undefined {
   const late = ran.filter(x => now - x.t < SPAN)
   const told = late.filter(x => x.x > 0).slice(-5)
@@ -84,7 +79,7 @@ export function sum(ran: readonly Ran[], now: number, agents: number): Told | un
 export const worth = (s: number) => s >= SHORT
 /** While commands crawl, crawling is not to be learned as usual. */
 export const strained = (x: Told | undefined) => x !== undefined && x.slow >= 2 && x.stand >= 0.6
-/** Adds a half hour to the record; what another session said of the same one is averaged with it. */
+/** Adds a half hour, averaged with another session's of the same one. */
 export function note(log: readonly Mark[], now: number, x: Told): Mark[] {
   const at = Math.floor(now / SPAN) * SPAN
   const old = log.find(q => q[0] === at)
@@ -93,7 +88,7 @@ export function note(log: readonly Mark[], now: number, x: Told): Mark[] {
   return [...log.filter(q => q !== old), [at, mean(x.slow, old?.[1] ?? 0), mean(x.stand, old?.[2] ?? 0), of] as Mark]
     .sort((a, b) => a[0] - b[0]).slice(-KEPT)
 }
-/** Commands still away and already twice their usual length: a queue shows here first, before anything ends. */
+/** Still away at twice the usual length. */
 export const stuck = (away: Iterable<Away>, kinds: readonly Kind[], now: number): Ran[] =>
   [...away].map(a => ({ t: now, s: (now - a.t) * 60, kind: a.kind, x: against(kinds, a.kind, (now - a.t) * 60), agent: false }))
     .filter(x => x.x >= 2)

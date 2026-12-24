@@ -26,8 +26,7 @@ export function give(old: Places | undefined, id: string): Places | undefined {
   return i < 0 ? undefined : old!.filter((_, k) => k !== i)
 }
 
-/** Nothing that makes a call something else than a new background agent. One with a name may be written to
- * right away, so it has to be there. */
+/** A plain new background agent: one with a name may be written to at once. */
 export const plain = (e: Record<string, unknown>) =>
   e.run_in_background !== false && e.subagent_type !== 'fork' && e.isolation !== 'remote' && e.resume === undefined && e.name === undefined
 

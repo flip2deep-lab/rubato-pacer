@@ -4,6 +4,8 @@ import {
 } from './shape'
 import type { Cal, Limit, Mode, Hist, Reading, Row, Week, Win } from './shape'
 import { ZERO, add, pace, priceOf } from './pace'
+import { counted, more, seen as about } from './about'
+import type { Mark } from './load'
 
 const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
 const r2 = (x: number) => Math.round(x * 100) / 100
@@ -19,8 +21,7 @@ export function reading(limits: readonly Limit[], kind: string, now: number): Re
   return one !== undefined && num(one.percentUsed) && num(r) && r > now ? { r: Math.round(r), p: one.percentUsed } : null
 }
 
-/** Whether a recorded window is of the account this session was told the week of. Sessions share the storage, and
- * their accounts may differ; without the same week it is not known, and nobody is held by it. */
+/** Sessions share the storage and their accounts may differ: without the same week a window is nobody's. */
 export function ours(win: Win, week: Reading | null, now: number): boolean {
   if (win.w === null) return week === null
   if (now >= win.w.r) return true
@@ -38,12 +39,17 @@ export function advance(win: Win, now: number): Win {
   const gap = end - win.t
   const h = (gap > SILENT ? HEARTBEAT : gap) / 60
   const busy = win.m + win.n === 0 ? win.busy : gap > SILENT ? win.t : end
-  return { ...win, t: end, H: win.H + win.m * h, A: win.A + win.n * h, busy }
+  return { ...win, t: end, H: win.H + win.m * h, A: win.A + win.n * h, busy, x: win.x && counted(win.x, h) }
 }
 
-/** `fresh`: from a request just made; `moved`: and not what this session was told before, so not an old number said again. */
+/** `fresh`: from a request just made; `moved`: and not an old number said again. */
 export type Seen = { five: Reading | null; week: Reading | null; fresh: boolean; moved?: boolean }
-export type Crew = { m: number; n: number; sessions: number }
+export type Crew = {
+  m: number; n: number; sessions: number
+  by?: [number, number, number][]
+  stamp?: number[]
+  plan?: { hash: number; open: number; changed: boolean }
+}
 
 /** The next state of the window, and the window to close, if one ended. */
 export function step(old: Win | undefined, now: number, crew: Crew, seen: Seen, cal?: Cal): { win?: Win; ended?: { win: Win; early: boolean } } {
@@ -51,13 +57,13 @@ export function step(old: Win | undefined, now: number, crew: Crew, seen: Seen, 
   let ended: { win: Win; early: boolean } | undefined
   let win = old === undefined ? undefined : advance(old, now)
   if (win !== undefined) {
-    // Another week while this one still runs is another account's: so is the window it came with.
+    // Another week while this one runs is another account's, window and all.
     const strange = week !== null && (win.w === null ? five === null : now < win.w.r - SAME && Math.abs(week.r - win.w.r) > SAME)
     const other = strange || (five !== null && Math.abs(five.r - win.r) > SAME)
     const fell = five !== null && !other && five.p < win.p - DROP
     if (now >= win.r) ended = { win, early: false }
     else if (moved && five !== null && (other || fell)) ended = { win, early: true }
-    else if (other) return { win: { ...win, ...crewOf(win, crew) } } // an old number from a session that slept, or not this account
+    else if (other) return { win: { ...win, ...crewOf(win, crew) } }
     if (ended) win = undefined
   }
   if (win === undefined) {
@@ -92,7 +98,7 @@ export const sight = (win: Win) => ({
   used: win.p, p0: win.p0, h: win.Ha, a: win.Aa, dh: win.H - win.Ha, da: win.A - win.Aa,
 })
 
-/** A reading that stands: the hours up to it are paid for by it. At 100 % hours go on and the percent does not. */
+/** The hours up to a reading are paid by it; none past 100 %. */
 function take(win: Win, p: number, now: number): Win {
   if (win.full !== 0) return { ...win, at: now }
   const next = { ...win, p, at: now, Ha: win.H, Aa: win.A, full: p >= 100 ? now : 0 }
@@ -110,9 +116,10 @@ function take(win: Win, p: number, now: number): Win {
 
 const crewOf = (win: Win, crew: Crew) => ({
   m: crew.m, n: crew.n, top: Math.max(win.top, crew.n), ss: Math.max(win.ss, crew.sessions),
+  x: crew.by === undefined && win.x === undefined ? undefined : about(win.x, crew),
 })
 
-export function rowOf({ win, early }: { win: Win; early: boolean }, mode: Mode): Row {
+export function rowOf({ win, early }: { win: Win; early: boolean }, mode: Mode, log?: readonly Mark[]): Row {
   const worked = early || win.full !== 0 || win.busy > win.r - 60
   const marks = (early ? EARLY : 0) | (worked ? 0 : QUIET) | (win.r - win.at > 15 && win.full === 0 ? STALE : 0)
   let [off, f] = [0, 0]
@@ -121,7 +128,7 @@ export function rowOf({ win, early }: { win: Win; early: boolean }, mode: Mode):
     // By the hours that were worked, so a change of crew is not taken for a wrong price.
     f = Math.max(0, b * (win.Ha - h) + c * (win.Aa - a))
     off = win.p - stood - f
-    // It ran into the limit as foretold: by how much it would have gone over nobody knows.
+    // At the limit nobody knows by how much it would have gone over.
     if (win.full !== 0 && off < 0) [off, f] = [0, 0]
   }
   return [
@@ -129,6 +136,7 @@ export function rowOf({ win, early }: { win: Win; early: boolean }, mode: Mode):
     win.full === 0 ? 0 : Math.round(win.r - win.full), r2(win.H), r2(win.A), win.top, win.ss, marks,
     r2(win.goal < 0 ? TARGET : win.goal), r2(off), r2(f), win.p0, ...win.did,
     Math.round(win.r - win.from), Math.max(0, Math.round(win.r - win.at)), Math.round(win.cap),
+    ...more(win, log),
   ]
 }
 

@@ -7,7 +7,7 @@ import type { Row, Win } from './shape'
 
 /** Minutes before the reset in which a new agent would only read its task. */
 export const RAMP = 40
-/** Points that should have come before a percent that stands still says anything: it is told in whole ones. */
+/** Points due before a standing percent, told in whole ones, says anything. */
 const DUE = 2
 /** A window this many points under its goal is one that ended short. */
 const SHORT = 5
@@ -21,8 +21,7 @@ export function holdBack(left: number, n: number, parked: number, crawl: boolean
   return parked >= 2 && parked >= n ? 'stands' : null
 }
 
-/** Whether commands crawl with agents standing in them, by the record: it begins as `strained` says, and lasts
- * until they are under 1.5 times their usual length or under half of the agents stand. */
+/** Begins as `strained` says, lasts until under 1.5 times usual or under half of the agents stand. */
 export function crawling(log: readonly Mark[] | undefined, now: number): boolean {
   let on = false
   let at = -Infinity
@@ -52,21 +51,29 @@ export function hung(f: Flat | undefined, c: number | null, now: number): number
   return still >= STRETCH && (c * f.n * still) / 60 >= DUE ? Math.round(still) : 0
 }
 
+const inWindow = (log: readonly Mark[] | undefined, r: number) => (log ?? []).filter(x => x[0] >= r - WINDOW && x[0] < r)
+const slowed = (x: Mark) => strained({ slow: x[1], stand: x[2], of: x[3] })
+/** Of the window that reset at `r`: minutes the computer held the work, and minutes there is anything to tell by. */
+export function heldBy(log: readonly Mark[] | undefined, r: number): [number, number] {
+  const all = inWindow(log, r)
+  return all.length === 0 ? [-1, -1] : [all.filter(slowed).length * SPAN, all.length * SPAN]
+}
+
 export type Short = {
-  short: number // points under the goal
+  short: number
   watched: number // minutes
-  cap: number // minutes in which only the ceiling kept more agents out
-  crawled: number // half hours of commands that crawled
-  quiet: boolean // nobody at work in the last hour
-  agents: number // at work on average, while watched
-  top: number // the most at once
+  cap: number // minutes of the ceiling alone
+  crawled: number // half hours
+  quiet: boolean // in its last hour
+  agents: number
+  top: number
 }
 /** What the record can say of a window that ended under its goal. Whether there was work to hand out, it cannot. */
 export function shortfall(row: Row, log: readonly Mark[] | undefined): Short | undefined {
   const [r, used, , , , , , A, top, , marks, goal] = row
   const [watched, , cap] = [row[19], row[20], row[21]]
   if (marks & EARLY || goal <= 0 || goal - used < SHORT) return undefined
-  const crawled = (log ?? []).filter(x => x[0] >= r - WINDOW && x[0] < r && strained({ slow: x[1], stand: x[2], of: x[3] })).length
+  const crawled = inWindow(log, r).filter(slowed).length
   return {
     short: Math.round(goal - used), watched, cap, crawled, quiet: (marks & QUIET) !== 0,
     agents: watched > 0 ? Math.round((A * 600) / watched) / 10 : 0, top,

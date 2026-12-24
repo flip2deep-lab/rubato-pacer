@@ -54,26 +54,26 @@ export function learn(cal: Cal | undefined, r: number, s: Sums, first: number | 
 export const share = (h: number, t: number, m = 1) => (h + 0.5 * Math.max(1, m)) / (t + 0.5)
 
 export type Sight = {
-  used: number // percent at the last reading
-  p0: number // percent when the hours began to be counted
-  h: number // hours up to the last reading
+  used: number
+  p0: number // percent when hours began
+  h: number // hours to the last reading
   a: number
-  dh: number // and since
+  dh: number
   da: number
   b: number
   c: number
   m: number // share of the time a conversation works
-  n: number // agents running
-  left: number // hours to the reset
+  n: number
+  left: number // hours
   goal: number
-  top: number // the ceiling
+  top: number
 }
 export type Pace = {
   s: number // how much dearer this window is than the prices say
-  used: number // carried to now
-  rate: number // percent an hour
-  can: number // agents that fit
-  end: number // percent at the reset, going on like this
+  used: number
+  rate: number // per hour
+  can: number
+  end: number
 }
 export function pace(x: Sight): Pace {
   const s = (x.used - x.p0 + 10) / (x.b * x.h + x.c * x.a + 10)
@@ -84,7 +84,7 @@ export function pace(x: Sight): Pace {
   return { s, used, rate, can, end: used + rate * Math.max(0, x.left) }
 }
 
-/** What came after the last change of account or plan. */
+/** Since the account or plan last changed. */
 const since = (rows: readonly Row[]) => rows.slice(rows.findLastIndex(x => (x[10] & EARLY) !== 0) + 1)
 
 /** The percent this window may reach, so the weekly limit lasts; `used` is what it has taken already.
