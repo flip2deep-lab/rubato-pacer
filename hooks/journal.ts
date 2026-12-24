@@ -62,7 +62,7 @@ export function step(old: Win | undefined, now: number, crew: Crew, seen: Seen, 
     // The next window may be told of a moment before this one's rounded reset: it began no sooner than this one ended.
     const next = !strange && five !== null && five.r - WINDOW >= win.r - SAME
     // Two sessions, answers crossed: the window told of was over when this one began.
-    const past = !strange && five !== null && five.r <= win.r - WINDOW + SAME
+    const past = five !== null && five.r <= win.r - WINDOW + SAME
     if (now >= win.r) ended = { win, early: false }
     else if (moved && five !== null && !past && (other || fell)) ended = { win, early: !next }
     else if (other) return { win: { ...win, ...crewOf(win, crew) } } // an old number from a session that slept, or not this account

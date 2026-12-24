@@ -123,6 +123,9 @@ describe('a window ends', () => {
     // Another session's answer, sent before the reset, comes after it: the new window stands.
     const late = step(win, T + WINDOW - 0.2, NONE, see(at(61), true, { r: T + 5000, p: 30 }))
     expect([late.ended, late.win!.r, late.win!.p]).toEqual([undefined, win!.r, win!.p])
+    // The same when a new week began with the window: the late answer still tells of the old one.
+    const fresh = { ...win!, w: { r: T + 15000, p: 1 } }
+    expect(step(fresh, T + WINDOW - 0.2, NONE, see(at(61), true, { r: T + 5000, p: 30 })).ended).toBe(undefined)
     expect(step(mine, T + WINDOW - 0.25, NONE, see(at(3, T + 2 * WINDOW - 60))).ended!.early).toBe(true)
     expect(step(mine, T + WINDOW - 0.25, NONE, see(at(0, T + 2 * WINDOW), true, { r: T + 7000, p: 9 })).ended!.early).toBe(true)
   })
