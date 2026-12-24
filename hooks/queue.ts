@@ -47,3 +47,6 @@ export const dropped = (x: Held) =>
   `Rubato: the user removed the queued agent "${x.what}". It will not run. Do not start it again unless the user asks.`
 export const almost = (used: number, minutes: number) =>
   `Rubato: the five-hour usage limit is at ${Math.round(used)}% and resets in ${Math.round(minutes)} minutes. Save your progress now (commit or note where you stopped), so the work can go on after the reset.`
+export const nudge = (open: number, path: string) =>
+  `Rubato: no agents are at work and the usage limit has room. The plan the user agreed to, ${path}, has ${open} open tasks. ` +
+  'If some are independent and can be handed to agents now, do so; start nothing the plan does not hold. Else ignore this.'

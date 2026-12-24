@@ -1,16 +1,17 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Held, Me } from '../types'
+import type { Held, Me, Plan } from '../types'
 import { bars, columns } from './chart'
 import { ours, reading, record, recordWeek, rowOf, step } from './journal'
 import type { Crew } from './journal'
 import { advise, judge } from './judge'
 import type { Advice, Verdict } from './judge'
+import { APART, IDLE, tasks } from './plan'
 import { goal, learn, plain as firstPrice, priceOf } from './pace'
 import { SPAN, against, ended, isLoad, kindOf, note, stuck, sum, teach, worth } from './load'
 import type { Away, Ran } from './load'
-import { QUEUED, TWIN, PATIENCE, almost, bare, dropped, failed, give, isPlaces, plain, take, tooLong } from './queue'
+import { QUEUED, TWIN, PATIENCE, almost, bare, dropped, failed, give, isPlaces, nudge, plain, take, tooLong } from './queue'
 import { HEARTBEAT, MIXED, MODES, SILENT, TARGET, isBeat, isCal, isHist, isWin } from './shape'
 import type { Limit, Mode, Settings, Win } from './shape'
 import { load, swap } from './store'
@@ -24,6 +25,9 @@ const me = atom({ plugin: 'rubato', key: 'me' } as const, { id: '', busy: false 
 /** The queue, for when the module is loaded anew: `held` is what it works with. */
 const queued = atom({ plugin: 'rubato', key: 'held' } as const, [] as Held[], { shape: 'held-1' })
 const keep = ($: EngineInterface) => update($, queued, () => [...held]).catch(() => undefined)
+/** The plan stays in the session's memory: its file's path is never stored. */
+const NONE: Plan = { path: '', hash: 0, asked: false, said: '', at: 0 }
+const agreed = atom({ plugin: 'rubato', key: 'plan' } as const, NONE, { shape: 'plan-1' })
 const PANE = 'rubato-chart'
 /** Near the limit: time to save the work. */
 const ALMOST = 95
@@ -76,6 +80,8 @@ let last: Told = 'unknown'
 let since = 0
 let said: Told = 'fine'
 let still: Flat | undefined
+/** Since when there is room and nobody at work, or 0. */
+let idle = 0
 let spoke = 0
 
 const minutes = async ($: EngineInterface) => (await $.clock.now()) / 60_000
@@ -190,7 +196,7 @@ async function look($: EngineInterface, limits: readonly Limit[], fresh: boolean
   }
   const own = await mine($)
   await weigh($, now, own.n)
-  await show($, how, now, all.n, own.parked)
+  await show($, how, now, all.n, own)
 }
 
 function finished(t: number, s: number, kind: number, agent: boolean): void {
@@ -230,9 +236,73 @@ async function doubts($: EngineInterface, mode: Mode, now: number, v: Verdict, n
   return { win, hold, stuck: hung(still, price?.c ?? null, now) }
 }
 
+/** The plan's tasks as its file has them now; undefined when it cannot be read. */
+async function readPlan($: EngineInterface, path: string): Promise<ReturnType<typeof tasks> | undefined> {
+  try {
+    return tasks(await $.fs.read(path))
+  } catch {
+    return undefined
+  }
+}
+
+/** A word when the session stands although the limit has room and the agreed plan has open tasks. It starts
+ * nothing: the person is told, and in `auto` Claude inside a turn that runs anyway. */
+async function remind($: EngineInterface, how: Cfg, now: number, free: boolean): Promise<void> {
+  const plan = await read($, agreed)
+  if (!free || plan.path === '') {
+    idle = 0
+    return
+  }
+  if (idle === 0) idle = now
+  if (now - idle < IDLE || (plan.at > 0 && now - plan.at < APART)) return
+  const file = await readPlan($, plan.path)
+  if (file === undefined) return
+  if (file.hash !== plan.hash) {
+    // Whether the new list is agreed to is the person's word, not ours.
+    if (plan.asked) return
+    await update($, agreed, x => ({ ...x, asked: true, at: now }))
+    return $.ui.toast(w.planChanged)
+  }
+  // The same plan, as far done, in the same window: nothing new to say.
+  const said = `${file.open} ${(await known($, now))?.r}`
+  if (file.open === 0 || said === plan.said) return
+  await update($, agreed, x => ({ ...x, asked: false, said, at: now }))
+  $.ui.toast(w.planWaits(file.open))
+  if (how.mode === 'auto' && (await read($, me)).busy) {
+    void $.prompt.submit({ text: nudge(file.open, plan.path), wait: false }).catch(() => undefined)
+  }
+}
+
+/** `/rubato plan [<file> | off]`: the person names the plan they agreed to. */
+async function name($: EngineInterface, path: string): Promise<string> {
+  if (path === 'off') {
+    await update($, agreed, () => NONE)
+    return w.planOff
+  }
+  if (path === '') return (await told($)) ?? w.planNone
+  const x = await readPlan($, path)
+  if (x === undefined) return w.planUnread
+  if (x.items === 0) return w.planEmpty
+  // The half hour since the last word is kept.
+  await update($, agreed, old => ({ path, hash: x.hash, asked: false, said: '', at: old.at }))
+  return w.planAgreed(x.open, x.items)
+}
+
+/** The plan in one line, if one was named. */
+async function told($: EngineInterface): Promise<string | undefined> {
+  const plan = await read($, agreed)
+  if (plan.path === '') return undefined
+  const x = await readPlan($, plan.path)
+  return x === undefined ? w.planUnread : x.hash !== plan.hash ? w.planChanged : w.planAgreed(x.open, x.items)
+}
+
 /** The line under the prompt, and a word when the advice changes and stays: in `auto` only of a stuck agent. */
-async function show($: EngineInterface, how: Cfg, now: number, n: number, parked: number): Promise<void> {
-  if (how.mode === 'log') return $.ui.status(undefined)
+async function show($: EngineInterface, how: Cfg, now: number, n: number, own: { n: number; still: number; parked: number }): Promise<void> {
+  if (how.mode === 'log') {
+    idle = 0
+    return $.ui.status(undefined)
+  }
+  const { parked } = own
   const v = await verdict($, now, n)
   still = flat(still, await known($, now), n, now)
   const { hold, stuck } = await doubts($, how.mode, now, v, n, parked)
@@ -256,6 +326,8 @@ async function show($: EngineInterface, how: Cfg, now: number, n: number, parked
     }
   }
   last = kind
+  const nobody = own.n === 0 && own.still === 0 && held.length === 0 && !paused(how, now)
+  await remind($, how, now, nobody && v.know && v.can > n && hold === null && stuck === 0)
 }
 
 /** Looks run one after another; a failed one is dropped, and the next starts clean. */
@@ -443,7 +515,7 @@ export const register: Register = (on, options) => {
     headless = !e.isInteractive
     await update($, me, named)
     held = [...(await read($, queued))]
-    await $.command.register({ name: 'rubato', description: w.about, argumentHint: '[auto|manual|log|pause|run|drop|chart|forget]', immediate: true })
+    await $.command.register({ name: 'rubato', description: w.about, argumentHint: '[auto|manual|log|plan|pause|run|drop|chart|forget]', immediate: true })
     $.clock.every(HEARTBEAT * 60_000, () => {
       void queue($)
     })
@@ -564,8 +636,10 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'rubato' }, async ($, e) => {
     const [word = '', more = ''] = e.args.trim().split(/\s+/)
     const now = await minutes($)
+    if (word === 'plan') return { text: await name($, e.args.trim().slice(word.length).trim()) }
     if (word === 'forget') {
       off = true
+      await update($, agreed, () => NONE)
       ran = []
       fresh = 0
       away.clear()
@@ -617,13 +691,14 @@ export const register: Register = (on, options) => {
     const { win, hold, stuck } = await doubts($, how.mode, now, v, all.n, own.parked)
     const hist = await load($, 'hist', isHist)
     const row = hist?.rows.at(-1)
+    const planned = how.mode === 'log' ? undefined : await told($)
     return {
       text: status({
         now, mode: how.mode, until: how.until ?? 0, win, spent: await weekFull($, now), hist,
         verdict: v, mine: own.n, total: all.n, top: set.agents, sessions: all.sessions, waiting: held,
         hold: hold === null ? '' : reason(hold, own.parked, w), stuck,
         short: row && shortfall(row, (await load($, 'cmd', isLoad))?.log),
-      }, w),
+      }, w) + (planned === undefined ? '' : `\n${planned}`),
     }
   })
 

@@ -900,3 +900,118 @@ for (const [name, log, learned] of [
     expect(k.some((x: number[]) => x[1] !== 600)).toBe(learned)
   })
 }
+
+const PLAN = '- [ ] parse the input\n- [x] draw the chart\n- [ ] write the note\n'
+/** A session with room and nobody at work, and a plan file it can be told of. */
+async function planned($: any, on: any, how: { mode?: string; reset?: number; agents?: string[]; agree?: boolean; kept?: Record<string, unknown> } = {}) {
+  const file = { text: PLAN as string | null }
+  on('fs.read', () => {
+    if (file.text === null) throw new Error('missing')
+    return { value: file.text }
+  })
+  const x = await manual($, on, how.reset ?? 180, how.agents ?? [], { cfg: { mode: how.mode ?? 'manual' }, ...how.kept })
+  if (how.agree !== false) await x.say('plan docs/my plan.md')
+  const told = () => x.seen.toasts.filter((t: string) => t.includes('agreed plan'))
+  return { ...x, file, told }
+}
+
+test('manual: an idle session with room and open tasks is reminded, once', async ($, on) => {
+  const { told, pass, file, w } = await planned(any($), on)
+  await pass(3)
+  expect(told()).toEqual([])
+  await pass(10)
+  expect(told().length).toBe(1)
+  expect(told()[0]).toContain('2')
+  // Nothing has changed: not said again.
+  await pass(60)
+  expect(told().length).toBe(1)
+  file.text = PLAN.replace('- [ ] parse', '- [x] parse')
+  await pass(2)
+  expect(told().length).toBe(2)
+  expect(w.turns).toBe(0)
+})
+
+test('manual: not sooner than half an hour after the last reminder', async ($, on) => {
+  const { told, pass, file } = await planned(any($), on)
+  await pass(8)
+  expect(told().length).toBe(1)
+  file.text = PLAN.replace('- [ ] parse', '- [x] parse')
+  await pass(20)
+  expect(told().length).toBe(1)
+  await pass(15)
+  expect(told().length).toBe(2)
+})
+
+for (const [name, how, then] of [
+  ['an agent works', { agents: ['a'], reset: 100 }, undefined],
+  ['an agent waits', {}, (x: any) => { x.w.still = ['a'] }],
+  ['an agent is about to start', {}, (x: any) => { x.w.other = [{ id: 'a', status: 'pending' }] }],
+  ['the reset is near', { reset: 45 }, undefined],
+  ['no plan was named', { agree: false }, undefined],
+  ['all is done', {}, (x: any) => { x.file.text = PLAN.replaceAll('[ ]', '[x]') }],
+  ['the file is gone', {}, (x: any) => { x.file.text = null }],
+  ['the mode is log', { mode: 'log' }, undefined],
+  ['Rubato is paused', {}, (x: any) => x.say('pause 120')],
+  ['the week is spent', {}, (x: any) => { x.w.limits = limits(40, START + 180 * MIN, 99) }],
+] as const) {
+  test(`no reminder while ${name}`, async ($, on) => {
+    const x = await planned(any($), on, how as never)
+    await then?.(x)
+    for (let i = 0; i < 20; i++) {
+      await x.w.clock.advance(MIN)
+      await any($).session.measure({ context: {}, rateLimits: x.w.limits, changed: ['rateLimits'] })
+    }
+    expect(x.told()).toEqual([])
+    expect(x.w.turns).toBe(0)
+  })
+}
+
+test('a changed list of tasks asks for a new agreement, once, and reminds no more', async ($, on) => {
+  const { told, pass, file, say, seen } = await planned(any($), on)
+  file.text = `${PLAN}- [ ] something nobody agreed to\n`
+  await pass(70)
+  expect(told().length).toBe(1)
+  expect(told()[0]).toContain('changed')
+  expect(await say('')).toContain('changed')
+  await say('plan docs/my plan.md')
+  await pass(10)
+  expect(told().length).toBe(2)
+  expect(seen.toasts.at(-1)).toContain('3')
+})
+
+test('the plan is told by /rubato, refused when it cannot be, and let go', async ($, on) => {
+  const { say, file, pass, told, w } = await planned(any($), on, { agree: false })
+  expect(await say('plan')).toContain('/rubato plan <file>')
+  file.text = null
+  expect(await say('plan no.md')).toContain('Cannot read')
+  file.text = 'just words'
+  expect(await say('plan words.md')).toContain('- [ ]')
+  file.text = PLAN
+  expect(await say('plan docs/my plan.md')).toContain('2 of 3')
+  expect(await say('')).toContain('2 of 3')
+  // Neither the path nor a word of the file goes into the record.
+  const record = JSON.stringify(w.keys().map(k => w.get(k)))
+  expect(record.includes('my plan') || record.includes('parse')).toBe(false)
+  await say('plan off')
+  await pass(20)
+  expect(told()).toEqual([])
+  await say('plan docs/my plan.md')
+  await say('log')
+  expect(await say('')).not.toContain('2 of 3')
+})
+
+test('auto: Claude is told inside its running turn, and no turn is started for it', async ($, on) => {
+  const { pass, w } = await planned(any($), on, { mode: 'auto' })
+  await any($).turn.start({ text: '', turnId: 't1' })
+  await pass(12)
+  expect(w.told.length).toBe(1)
+  expect(w.told[0].text).toContain('docs/my plan.md')
+  expect(w.told[0].wait).toBe(false)
+})
+
+test('auto: between turns only the person is reminded', async ($, on) => {
+  const { pass, w, told } = await planned(any($), on, { mode: 'auto' })
+  await pass(12)
+  expect(told().length).toBe(1)
+  expect(w.turns).toBe(0)
+})
