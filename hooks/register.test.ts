@@ -23,11 +23,11 @@ function world(on: any, kept: Record<string, unknown> = {}) {
   })
   mock.store(on, kept)
   const w = {
-    clock, agents: [] as string[], still: [] as string[], limits: [] as unknown[], turns: 0, told: [] as any[],
+    clock, agents: [] as string[], still: [] as string[], other: [] as object[], limits: [] as unknown[], turns: 0, told: [] as any[],
     get: (k: string): any => held.get(k),
     keys: () => [...held.keys()],
   }
-  on('agent.list', () => ({ value: [...w.agents.map(id => ({ id, status: 'running' })), ...w.still.map(id => ({ id, status: 'waiting' }))] }))
+  on('agent.list', () => ({ value: [...w.agents.map(id => ({ id, status: 'running' })), ...w.still.map(id => ({ id, status: 'waiting' })), ...w.other] }))
   on('session.usage', () => ({ value: { startedAt: START, context: {}, rateLimits: w.limits } }))
   on('command.register', () => ({ value: { command: 'rubato' } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
@@ -726,8 +726,8 @@ test('manual: agents that wait for their own work are no room for more', async (
   w.still = ['x', 'y']
   await pass(3)
   expect(added(seen.toasts)).toEqual([])
-  expect(seen.line).toContain('2 wait for their own background work')
-  expect(await say('')).toContain('2 wait for their own background work')
+  expect(seen.line).toContain('of their own or an approval: 2')
+  expect(await say('')).toContain('of their own or an approval: 2')
 })
 
 test('manual: crawling commands are no room for more', async ($, on) => {
@@ -735,7 +735,7 @@ test('manual: crawling commands are no room for more', async ($, on) => {
   const { seen, pass } = await manual(any($), on, 180, [], { cmd: { k: [], log: [[at, 3, 0.9, 5]] } })
   await pass(3)
   expect(added(seen.toasts)).toEqual([])
-  expect(seen.line).toContain('twice their usual time')
+  expect(seen.line).toContain('much longer than usual')
 })
 
 test('manual: an agent at work while the limit stands still is to be looked at, once', async ($, on) => {
@@ -768,12 +768,14 @@ test('auto: a standing limit is told too, with no turn', async ($, on) => {
 test('/rubato names why the last window ended short, and only outside log', async ($, on) => {
   const r = START / MIN - 60
   const row = [r, 64, 30, 4, 1, 0, 5, 10, 3, 1, 0, 92, 0, 0, 0, 0, 0, 0, 0, 200, 0, 45]
-  const { say } = await manual(any($), on, 180, [], { hist: { rows: [row], weeks: [], resets: [] } })
+  // An older window, shorter still: it is the last one that is spoken of.
+  const before = [r - 300, 12, ...row.slice(2)]
+  const { say } = await manual(any($), on, 180, [], { hist: { rows: [before, row], weeks: [], resets: [] } })
   const told = await say('')
   expect(told).toContain('28 points short of its goal')
   expect(told).toContain('watched 200 of 300 min')
   expect(told).toContain('ceiling alone held agents back for 45 min')
-  expect(told).toContain('3 agents at work on average, 3 at most')
+  expect(told).toContain('agents at work on average: 3, at most 3')
   expect(told).toContain('cannot tell')
   await say('log')
   expect(await say('')).not.toContain('short of its goal')
@@ -796,4 +798,76 @@ test('auto: a resumed agent does not give back the place kept for a new one', as
   await any($).agent.spawn({ prompt: 'p', description: 'look', subagentType: 'x' })
   await w.clock.settle()
   expect(w.get('slot').length).toBe(0)
+})
+
+test('manual: advice not shown in `auto` still comes after the change to `manual`', async ($, on) => {
+  const { seen, measure, say, w } = await auto(any($), on, {}, [])
+  for (let i = 0; i < 3; i++) {
+    await w.clock.advance(MIN)
+    await measure()
+  }
+  expect(added(seen.toasts)).toEqual([])
+  await say('manual')
+  for (let i = 0; i < 3; i++) {
+    await w.clock.advance(MIN)
+    await measure()
+  }
+  expect(added(seen.toasts).length).toBe(1)
+})
+
+test('manual: one waiting agent bars nobody', async ($, on) => {
+  const { seen, pass, w } = await manual(any($), on, 180, [])
+  w.still = ['x']
+  await pass(3)
+  expect(added(seen.toasts).length).toBe(1)
+  expect(seen.line).not.toContain('Add no agents')
+})
+
+test('manual: agents not yet started are not counted as waiting', async ($, on) => {
+  const { seen, pass, w } = await manual(any($), on, 180, [])
+  w.other = [{ id: 'x', status: 'pending' }, { id: 'y', status: 'pending' }]
+  await pass(3)
+  expect(added(seen.toasts).length).toBe(1)
+  expect(seen.line).not.toContain('Add no agents')
+})
+
+test('manual: a parent that waits for its own agent is not counted beside it', async ($, on) => {
+  const { seen, pass, w } = await manual(any($), on, 180, [])
+  // The child waits too: one agent stands, not two.
+  w.still = ['x']
+  w.other = [{ id: 'cx', status: 'waiting', parentId: 'x' }]
+  await pass(3)
+  expect(seen.line).not.toContain('Add no agents')
+})
+
+test('manual: with no room, no reason for adding nobody is given', async ($, on) => {
+  const { seen, pass, say, w } = await manual(any($), on, 180, ['a', 'b', 'c'])
+  w.still = ['w', 'x', 'y', 'z']
+  await pass(3)
+  expect(seen.line).not.toContain('Add no agents')
+  expect(await say('')).not.toContain('Add no agents')
+})
+
+test('log: /rubato gives no reason and no doubt, after `manual` too', async ($, on) => {
+  const { pass, say, w } = await manual(any($), on, 180, [])
+  w.still = ['x', 'y']
+  await pass(3)
+  await say('log')
+  expect(await say('')).not.toContain('Add no agents')
+  await say('manual')
+  w.still = []
+  w.agents = ['a']
+  await pass(30)
+  expect(await say('')).toContain('stuck')
+  await say('log')
+  expect(await say('')).not.toContain('stuck')
+})
+
+test('auto: crawling commands are not named: nothing is held for them yet', async ($, on) => {
+  const at = Math.floor(START / MIN / 30) * 30
+  const { seen, say, w, measure } = await auto(any($), on, { cmd: { k: [], log: [[at, 3, 0.9, 5]] } }, [])
+  await w.clock.advance(MIN)
+  await measure()
+  expect(seen.line).not.toContain('Add no agents')
+  expect(await say('')).not.toContain('Add no agents')
 })

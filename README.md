@@ -1,6 +1,6 @@
 # Rubato
 
-Experimental, 0.1.0. A plugin for Claude Code that paces background agents, so that the five-hour usage limit is neither exhausted early nor left unused.
+Experimental, 0.1.1. A plugin for Claude Code that paces background agents, so that the five-hour usage limit is neither exhausted early nor left unused.
 
 ## Modes
 
@@ -20,7 +20,7 @@ The mode is one for all sessions that share a settings folder. In `auto` the cei
 
 **`auto` can start turns of its own**, which spend the limit: when a queued agent could not be started or waited over an hour. Near 95% it also asks Claude, inside the running turn, to save the work. `/rubato` shows how many turns it started. `log` and `manual` start none.
 
-In `manual` and `auto` room for an agent is not always advice to start one: none is advised within 40 minutes of the reset, while commands crawl with agents standing in them, or while as many agents wait for their own background work as are at work. An agent listed as running while the percent stands still is pointed out as possibly stuck. For a window that ended short of its goal `/rubato` lists what was seen; whether there was work to give more agents, Rubato cannot tell.
+In `manual` and `auto` room for an agent is not always advice to start one: none is advised within 40 minutes of the reset, while at least two agents, and no fewer than are at work, wait for background work of their own or an approval, or (named in `manual` only) while commands crawl with agents standing in them. An agent listed as running while the percent stands still is pointed out as possibly stuck. For a window that ended short of its goal `/rubato` lists what was seen; whether there was work to give more agents, Rubato cannot tell.
 
 ## Install
 

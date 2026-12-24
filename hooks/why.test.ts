@@ -14,8 +14,11 @@ describe('room, and still no new agent', () => {
   })
   test('commands that crawl, or agents that wait for their own work', () => {
     expect(holdBack(3, 1, 0, true)).toBe('slow')
-    expect(holdBack(3, 1, 1, false)).toBe('stands')
+    expect(holdBack(3, 2, 2, false)).toBe('stands')
     expect(holdBack(3, 0, 2, false)).toBe('stands')
+    // One alone is no queue either.
+    expect(holdBack(3, 0, 1, false)).toBe(null)
+    expect(holdBack(3, 1, 1, false)).toBe(null)
     // One waiting among many at work is no queue.
     expect(holdBack(3, 4, 1, false)).toBe(null)
     expect(holdBack(3, 0, 0, false)).toBe(null)
@@ -26,6 +29,16 @@ describe('room, and still no new agent', () => {
     expect(crawling([[T - 60, 3, 0.9, 5], [T - 30, 1.2, 0.9, 5]], T)).toBe(false)
     expect(crawling([[T - 30, 3, 0.2, 5]], T)).toBe(false)
     expect(crawling(undefined, T)).toBe(false)
+  })
+  test('and lasts until it falls clearly: under 1.5 times, or under half of the agents standing', () => {
+    const after = (slow: number, stand: number, gap = 30) => crawling([[T - 30 - gap, 2, 0.6, 5], [T - 30, slow, stand, 5]], T)
+    expect(after(1.5, 0.5)).toBe(true)
+    expect(after(1.4, 0.9)).toBe(false)
+    expect(after(3, 0.4)).toBe(false)
+    // Hours apart, one half hour says nothing of the other.
+    expect(after(1.7, 0.55, 600)).toBe(false)
+    // Without a start there is nothing to last.
+    expect(crawling([[T - 30, 1.7, 0.55, 5]], T)).toBe(false)
   })
 })
 
@@ -43,6 +56,11 @@ describe('an agent at work and a limit that does not move', () => {
     // A cheap agent may well not have shown in the percent yet.
     expect(hung(watch(30), 1, T + 30)).toBe(0)
     expect(hung(watch(30), null, T + 30)).toBe(0)
+  })
+  test('is reckoned by the fewest at work, not by those at work now', () => {
+    let f = flat(undefined, win, 1, T)
+    for (const [t, n] of [[5, 1], [10, 1], [15, 5]] as const) f = flat(f, win, n, T + t)
+    expect(hung(f, 4, T + 15)).toBe(0)
   })
   test('counts anew when the percent moves, nobody works, or nobody looked for long', () => {
     expect(hung(watch(20, 1, t => ({ ...win, p: t < 20 ? 40 : 41 })), 8, T + 20)).toBe(0)

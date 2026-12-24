@@ -1,5 +1,6 @@
 // Whether this computer keeps up: commands against their own usual length, and how long agents stand in them.
-// Recorded only: nothing is held back by it until the record shows it can be trusted.
+// Recorded, and in `manual` named as a reason to add nobody; no agent is held by it until the record shows it can
+// be trusted.
 
 /** Kinds of command remembered. */
 export const KINDS = 30

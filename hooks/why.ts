@@ -17,13 +17,23 @@ export type Hold = 'late' | 'slow' | 'stands'
 export function holdBack(left: number, n: number, parked: number, crawl: boolean): Hold | null {
   if (left * 60 <= RAMP) return 'late'
   if (crawl) return 'slow'
-  return parked > 0 && parked >= n ? 'stands' : null
+  // One alone is no queue.
+  return parked >= 2 && parked >= n ? 'stands' : null
 }
 
-/** Whether the latest half hour on record is one of commands that crawl and agents standing in them. */
+/** Whether commands crawl with agents standing in them, by the record: it begins as `strained` says, and lasts
+ * until they are under 1.5 times their usual length or under half of the agents stand. */
 export function crawling(log: readonly Mark[] | undefined, now: number): boolean {
-  const x = log?.at(-1)
-  return x !== undefined && now - x[0] < 2 * SPAN && strained({ slow: x[1], stand: x[2], of: x[3] })
+  let on = false
+  let at = -Infinity
+  for (const [t, slow, stand, of] of log ?? []) {
+    // After a gap, what went before says nothing.
+    if (t - at >= 2 * SPAN) on = false
+    if (strained({ slow, stand, of })) on = true
+    else if (slow < 1.5 || stand < 0.5) on = false
+    at = t
+  }
+  return on && now - at < 2 * SPAN
 }
 
 /** The percent standing still under agents at work: since when, last seen when, the fewest of them. */

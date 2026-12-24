@@ -85,13 +85,15 @@ const settings = async ($: EngineInterface): Promise<Cfg> => (await load($, 'cfg
 
 async function mine($: EngineInterface): Promise<{ m: number; n: number; still: number; parked: number }> {
   const list = await $.agent.list()
+  // A parent waiting for its own agent stands in no work of its own: that agent is counted instead.
+  const live = new Set(list.filter(x => ['pending', 'running', 'waiting'].includes(x.status)).map(x => x.parentId))
   return {
     m: (await read($, me)).busy && !waiting ? 1 : 0,
     n: list.filter(x => x.status === 'running').length + flows.size,
     // They spend nothing now, and will again: the ceiling counts them.
-    still: list.filter(x => x.status === 'pending' || x.status === 'waiting').length,
-    // These stand in work of their own, and will spend again without being asked.
-    parked: list.filter(x => x.status === 'waiting').length,
+    still: list.filter(x => x.status === 'pending' || x.status === 'waiting' && !live.has(x.id)).length,
+    // These wait, for background work of their own or an approval, and will spend again without being asked.
+    parked: list.filter(x => x.status === 'waiting' && !live.has(x.id)).length,
   }
 }
 
@@ -220,10 +222,12 @@ async function weigh($: EngineInterface, now: number, n: number): Promise<void> 
 }
 
 /** What stands against the plain advice: a reason to add nobody, or an agent that may be stuck. */
-async function doubts($: EngineInterface, now: number, v: Verdict, n: number, parked: number) {
+async function doubts($: EngineInterface, mode: Mode, now: number, v: Verdict, n: number, parked: number) {
   const win = await known($, now)
   const price = win === undefined ? null : priceOf(await load($, 'cal', isCal), win)
-  const hold = v.know && v.can > n ? holdBack(v.left, n, parked, crawling((await load($, 'cmd', isLoad))?.log, now)) : null
+  // Crawling commands are only named to a person: nothing is held for them until the record has been checked.
+  const crawl = mode === 'manual' && crawling((await load($, 'cmd', isLoad))?.log, now)
+  const hold = v.know && v.can > n ? holdBack(v.left, n, parked, crawl) : null
   return { win, hold, stuck: hung(still, price?.c ?? null, now) }
 }
 
@@ -232,7 +236,7 @@ async function show($: EngineInterface, how: Cfg, now: number, n: number, parked
   if (how.mode === 'log') return $.ui.status(undefined)
   const v = await verdict($, now, n)
   still = flat(still, await known($, now), n, now)
-  const { hold, stuck } = await doubts($, now, v, n, parked)
+  const { hold, stuck } = await doubts($, how.mode, now, v, n, parked)
   const why = hold === null ? '' : reason(hold, parked, w)
   const text = line(v, n, held.length, w)
   const extra = [why, stuck > 0 ? w.hung(span(stuck, w)) : ''].filter(x => x !== '').join(' ')
@@ -241,8 +245,10 @@ async function show($: EngineInterface, how: Cfg, now: number, n: number, parked
   if (kind !== last) since = now
   // The same for a minute, and not again within a quarter of an hour: a number between two values does not flicker.
   if ((v.know || kind === 'hung') && now - since >= 1 && kind !== said && now - spoke >= 15) {
-    said = kind
-    if (how.mode === 'manual' || kind === 'hung') {
+    const shown = how.mode === 'manual' || kind === 'hung'
+    // What was not shown is not said: a change to `manual` brings it.
+    said = shown ? kind : 'fine'
+    if (shown) {
       if (kind !== 'fine') spoke = now
       if (v.know && kind === 'more') $.ui.toast(w.more(v.can - n))
       if (v.know && kind === 'fewer') $.ui.toast(w.fewer(n - v.can))
@@ -609,7 +615,7 @@ export const register: Register = (on, options) => {
     const all = await crew($, now, own)
     const how = await settings($)
     const v = await verdict($, now, all.n)
-    const { win, hold, stuck } = await doubts($, now, v, all.n, own.parked)
+    const { win, hold, stuck } = await doubts($, how.mode, now, v, all.n, own.parked)
     const hist = await load($, 'hist', isHist)
     const row = hist?.rows.at(-1)
     return {

@@ -1,6 +1,6 @@
 {
   "name": "rubato",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Experimental. Paces background agents so the five-hour usage limit is neither exhausted early nor left unused",
   "author": {
     "name": "Rubato contributors"
