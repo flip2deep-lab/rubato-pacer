@@ -1,6 +1,7 @@
 import { EARLY, QUIET, STALE } from './shape'
 import type { Mode, Row, Win } from './shape'
 import type { Verdict } from './judge'
+import { words } from './words'
 import type { Words } from './words'
 
 export const pct = (x: number) => `${Math.round(x)}%`
@@ -69,11 +70,11 @@ export const ending = (r: Row, w: Words) =>
 const AGE = 5
 const aged = (win: Win, now: number, w: Words) => (now - win.at > AGE ? w.ago(span(now - win.at, w)) : '')
 
-/** The one line under the prompt; none while there is nothing to say. */
-export function line(x: Verdict, n: number, waiting: number, w: Words, win: Win | undefined, now: number): string | undefined {
-  if (!x.know || win === undefined) return undefined
-  const end = x.end > 100 ? '>100%' : `≈${pct(x.end)} ± ${Math.round(x.sure)}`
+/** The status line, always English; the app puts the plugin's name before it. */
+export function line(x: Verdict, n: number, queued: number, win: Win | undefined, now: number): string | undefined {
+  if (win === undefined || now >= win.r) return undefined
   // The percent is Claude Code's, unless work since its reading was added to it.
-  const used = pct(x.used) === pct(win.p) ? pct(win.p) + aged(win, now, w) : `≈${pct(x.used)}`
-  return w.line(used, end, n, x.can) + (waiting > 0 ? `; ${w.waits(waiting)}` : '')
+  const used = !x.know || pct(x.used) === pct(win.p) ? pct(win.p) + aged(win, now, words('en')) : `≈${pct(x.used)}`
+  const end = x.know ? ` → ${x.end > 100 ? '>100%' : pct(x.end)} at reset` : ''
+  return `${used}${end} · ${n} agent${n === 1 ? '' : 's'}${queued > 0 ? ` · ${queued} queued` : ''}`
 }

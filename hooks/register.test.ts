@@ -305,7 +305,7 @@ test('manual: advice comes after a minute of the same, once, and starts no turn'
     await measure()
   }
   expect(seen.toasts.filter(x => x.includes('Start no new agents')).length).toBe(1)
-  expect(seen.line).toContain('Rubato: 4')
+  expect(seen.line).toContain('40% → ')
   expect(w.turns).toBe(0)
 })
 
@@ -1274,12 +1274,12 @@ test('what Rubato counted is marked, and an old percent says its age', async ($,
   expect(fresh).toContain('At this pace: ≈')
   expect(fresh).toContain('Agents that fit now: ≈')
   expect(fresh).toContain('40% used, resets')
-  expect(seen.line).toMatch(/^Rubato: 40%, ≈\d+% ± \d+ at the reset; agents 0 of ≈\d/)
+  expect(seen.line).toMatch(/^40% → \d+% at reset · 0 agents/)
   await w.clock.advance(4 * MIN)
   expect(await say('')).not.toContain('ago')
   await w.clock.advance(5 * MIN)
   expect(await say('')).toContain('40% used (read 9 min ago), resets')
-  expect(seen.line).toContain('40% (read 9 min ago), ≈')
+  expect(seen.line).toContain('40% (read 9 min ago) → ')
 })
 
 for (const [name, kept, told] of [
@@ -1371,4 +1371,37 @@ test('another session that waits for tests is heard here', async ($, on) => {
   const { seen, pass } = await live(any($), on, { 's:other': { t: now, m: 0, n: 0, wait: 2 } })
   await pass(5)
   expect(seen.line).toContain(WAITS)
+})
+
+test('the status line: percent, forecast, agents at work; the name is the app’s to give, always English', { options: { language: 'ru' } }, async ($, on) => {
+  const { w, seen, measure } = await auto(any($), on, { cfg: { mode: 'manual' } }, ['a', 'b', 'c', 'd', 'e', 'f', 'g'])
+  await measure()
+  expect(seen.line).toMatch(/^40% → (\d+|>100)% at reset · 7 agents$/)
+  w.agents = ['a']
+  await measure()
+  expect(seen.line).toMatch(/^40% → \d+% at reset · 1 agent( · |$)/)
+})
+
+test('the status line with no forecast yet still tells the percent and the agents', async ($, on) => {
+  const { seen, measure } = await auto(any($), on, { cfg: { mode: 'manual' }, cal: undefined }, ['a', 'b'])
+  await measure()
+  expect(seen.line).toBe('40% · 2 agents')
+})
+
+test('the last forecast and advice are written for a script to read, with no model turn', async ($, on) => {
+  const { w, seen, measure } = await auto(any($), on, { cfg: { mode: 'manual' } }, [])
+  await measure()
+  const said = w.get('say')
+  expect([said.mode, said.used, said.agents, said.advice]).toEqual(['manual', 40, 0, 'more'])
+  expect(said.can > 0 && said.end >= 40).toBe(true)
+  expect(said.reset).toBe(START / MIN + 180)
+  expect(Math.abs(said.t - START / MIN) < 2).toBe(true)
+  expect(said.line).toBe(seen.line)
+  expect(w.turns).toBe(0)
+})
+
+test('in log nothing is advised, so nothing is written for a script', async ($, on) => {
+  const { w, measure } = await auto(any($), on, { cfg: { mode: 'log' } }, [])
+  await measure()
+  expect(w.get('say')).toBe(undefined)
 })

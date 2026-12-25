@@ -269,7 +269,8 @@ async function doubts($: EngineInterface, mode: Mode, now: number, n: number, pa
   // Being over what fits is still said; a wait is named whatever the room.
   const hold = v.know && v.can < n ? null : (wait ?? (v.know && v.can > n ? holdBack(v.left, n, parked, crawl) : null))
   const named = wait ?? hold
-  return { v, win, hold, stuck: hung(still, price?.c ?? null, now), why: named === null ? '' : reason(named, parked, w) }
+  const why = named === null ? '' : reason(named, parked, w)
+  return { v, win, hold, named, stuck: hung(still, price?.c ?? null, now), why }
 }
 
 async function readText($: EngineInterface, path: string): Promise<string | undefined> {
@@ -357,13 +358,19 @@ async function show($: EngineInterface, how: Cfg, now: number, n: number, own: {
     idle = 0
     return $.ui.status(undefined)
   }
-  const { v, win, hold, stuck, why } = await doubts($, how.mode, now, n, own.parked, wait, true)
+  const { v, win, hold, named, stuck, why } = await doubts($, how.mode, now, n, own.parked, wait, true)
   const running = win !== undefined && now < win.r
   if (running) past = win.r
-  const text = line(v, n, held.length, w, win, now)
-  const extra = [why, stuck > 0 ? w.hung(span(stuck, w)) : ''].filter(x => x !== '').join(' ')
-  $.ui.status(extra === '' ? text : text === undefined ? `Rubato: ${extra}` : `${text}. ${extra}`)
+  const en = words('en')
+  const extra = [named === null ? '' : reason(named, own.parked, en), stuck > 0 ? en.hung(span(stuck, en)) : '']
+  const text = [line(v, n, held.length, win, now), ...extra].filter(x => x !== undefined && x !== '').join(' · ')
+  $.ui.status(text === '' ? undefined : text)
   const kind: Told = stuck > 0 ? 'hung' : (hold ?? advise(v, n))
+  // For a script: the last forecast and advice, at no cost to the model. Times are minutes since 1970.
+  await $.store.set('say', {
+    t: Math.round(now * 10) / 10, mode: how.mode, reset: win?.r ?? null, used: v.know ? Math.round(v.used) : (win?.p ?? null),
+    end: v.know ? Math.round(v.end) : null, agents: n, can: v.know ? v.can : null, advice: named ?? kind, line: text,
+  })
   if (kind !== last) since = now
   // Stands a minute, and not again within a quarter of an hour: no flicker.
   if ((v.know || kind === 'hung') && now - since >= 1 && kind !== said && now - spoke >= 15) {
