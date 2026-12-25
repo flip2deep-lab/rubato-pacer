@@ -1,30 +1,47 @@
-<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 760 300' width='760' height='300' role='img' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif'><title>Five finished windows: percent of the five-hour limit used at the reset: 85, 84, 63, 40, 84</title><rect width='760' height='300' fill='#0d1117'/>
-<text x='20' y='30' fill='#efefef' font-size='17' font-weight='600' text-anchor='start'>From 15 to 60% of the limit was left unused</text>
-<text x='20' y='52' fill='#9c9c9c' font-size='13' font-weight='400' text-anchor='start'>Five windows in a row, one account, 23 to 24 December 2026. Rubato held back no agent in any of them.</text>
-<text x='20' y='93' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>Window 1</text>
-<path d='M110 76h471.0a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4h-471.0z' fill='#338ced'/>
-<rect x='587.0' y='76' width='83.0' height='24' rx='4' fill='#2b323b'/>
-<text x='118' y='93' fill='#ffffff' font-size='13' font-weight='600' text-anchor='start'>85% used</text>
-<text x='680' y='93' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>15% left</text>
-<text x='20' y='131' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>Window 2</text>
-<path d='M110 114h465.4a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4h-465.4z' fill='#338ced'/>
-<rect x='581.4' y='114' width='88.6' height='24' rx='4' fill='#2b323b'/>
-<text x='118' y='131' fill='#ffffff' font-size='13' font-weight='600' text-anchor='start'>84% used</text>
-<text x='680' y='131' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>16% left</text>
-<text x='20' y='169' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>Window 3</text>
-<path d='M110 152h347.8a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4h-347.8z' fill='#338ced'/>
-<rect x='463.8' y='152' width='206.2' height='24' rx='4' fill='#2b323b'/>
-<text x='118' y='169' fill='#ffffff' font-size='13' font-weight='600' text-anchor='start'>63% used</text>
-<text x='680' y='169' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>37% left</text>
-<text x='20' y='207' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>Window 4</text>
-<path d='M110 190h219.0a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4h-219.0z' fill='#338ced'/>
-<rect x='335.0' y='190' width='335.0' height='24' rx='4' fill='#2b323b'/>
-<text x='118' y='207' fill='#ffffff' font-size='13' font-weight='600' text-anchor='start'>40% used</text>
-<text x='680' y='207' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>60% left</text>
-<text x='20' y='245' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>Window 5</text>
-<path d='M110 228h465.4a4 4 0 0 1 4 4v16a4 4 0 0 1-4 4h-465.4z' fill='#338ced'/>
-<rect x='581.4' y='228' width='88.6' height='24' rx='4' fill='#2b323b'/>
-<text x='118' y='245' fill='#ffffff' font-size='13' font-weight='600' text-anchor='start'>84% used</text>
-<text x='680' y='245' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>16% left</text>
-<text x='20' y='288' fill='#9c9c9c' font-size='12' font-weight='400' text-anchor='start'>Last reading of each window; windows 1 to 3 were last read about 10 minutes before the reset.</text>
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 760 360' width='760' height='360' role='img' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif'><title>All six windows ended 8 to 52 points short of the 92% goal. Used: 40%, 84%, 60%, 52%, 50%, 62%. Minutes idle at 100%: 0, 0, 0, 0, 0, 0</title><rect width='760' height='360' fill='#0d1117'/>
+<text x='20' y='30' fill='#efefef' font-size='17' font-weight='600' text-anchor='start'>All six windows ended 8 to 52 points short of the 92% goal</text>
+<text x='20' y='52' fill='#9c9c9c' font-size='13' font-weight='400' text-anchor='start'>Percent of the five-hour limit used at the reset. Six windows in a row, recorded in log mode: nothing was held back.</text>
+<text x='590' y='90' fill='#9c9c9c' font-size='12' font-weight='400' text-anchor='end'>used</text>
+<text x='660' y='90' fill='#9c9c9c' font-size='12' font-weight='400' text-anchor='end'>short</text>
+<text x='740' y='90' fill='#9c9c9c' font-size='12' font-weight='400' text-anchor='end'>idle at 100%</text>
+<text x='20' y='115' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>Window 1</text>
+<rect x='90' y='100' width='440' height='20' rx='4' fill='#2b323b'/>
+<path d='M90 100h172.0a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-172.0z' fill='#338ced'/>
+<text x='590' y='115' fill='#efefef' font-size='13' font-weight='600' text-anchor='end'>40%</text>
+<text x='660' y='115' fill='#efefef' font-size='13' font-weight='400' text-anchor='end'>52</text>
+<text x='740' y='115' fill='#efefef' font-size='13' font-weight='400' text-anchor='end'>0 min</text>
+<text x='20' y='149' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>Window 2</text>
+<rect x='90' y='134' width='440' height='20' rx='4' fill='#2b323b'/>
+<path d='M90 134h365.6a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-365.6z' fill='#338ced'/>
+<text x='590' y='149' fill='#efefef' font-size='13' font-weight='600' text-anchor='end'>84%</text>
+<text x='660' y='149' fill='#efefef' font-size='13' font-weight='400' text-anchor='end'>8</text>
+<text x='740' y='149' fill='#efefef' font-size='13' font-weight='400' text-anchor='end'>0 min</text>
+<text x='20' y='183' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>Window 3</text>
+<rect x='90' y='168' width='440' height='20' rx='4' fill='#2b323b'/>
+<path d='M90 168h260.0a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-260.0z' fill='#338ced'/>
+<text x='590' y='183' fill='#efefef' font-size='13' font-weight='600' text-anchor='end'>60%</text>
+<text x='660' y='183' fill='#efefef' font-size='13' font-weight='400' text-anchor='end'>32</text>
+<text x='740' y='183' fill='#efefef' font-size='13' font-weight='400' text-anchor='end'>0 min</text>
+<text x='20' y='217' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>Window 4</text>
+<rect x='90' y='202' width='440' height='20' rx='4' fill='#2b323b'/>
+<path d='M90 202h224.8a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-224.8z' fill='#338ced'/>
+<text x='590' y='217' fill='#efefef' font-size='13' font-weight='600' text-anchor='end'>52%</text>
+<text x='660' y='217' fill='#efefef' font-size='13' font-weight='400' text-anchor='end'>40</text>
+<text x='740' y='217' fill='#efefef' font-size='13' font-weight='400' text-anchor='end'>0 min</text>
+<text x='20' y='251' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>Window 5</text>
+<rect x='90' y='236' width='440' height='20' rx='4' fill='#2b323b'/>
+<path d='M90 236h216.0a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-216.0z' fill='#338ced'/>
+<text x='590' y='251' fill='#efefef' font-size='13' font-weight='600' text-anchor='end'>50%</text>
+<text x='660' y='251' fill='#efefef' font-size='13' font-weight='400' text-anchor='end'>42</text>
+<text x='740' y='251' fill='#efefef' font-size='13' font-weight='400' text-anchor='end'>0 min</text>
+<text x='20' y='285' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>Window 6</text>
+<rect x='90' y='270' width='440' height='20' rx='4' fill='#2b323b'/>
+<path d='M90 270h268.8a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-268.8z' fill='#338ced'/>
+<text x='590' y='285' fill='#efefef' font-size='13' font-weight='600' text-anchor='end'>62%</text>
+<text x='660' y='285' fill='#efefef' font-size='13' font-weight='400' text-anchor='end'>30</text>
+<text x='740' y='285' fill='#efefef' font-size='13' font-weight='400' text-anchor='end'>0 min</text>
+<line x1='494.8' x2='494.8' y1='94' y2='296' stroke='#9c9c9c' stroke-width='1.5' stroke-dasharray='5 4'/>
+<text x='494.8' y='90' fill='#9c9c9c' font-size='12' font-weight='400' text-anchor='middle'>goal 92%</text>
+<text x='20' y='322' fill='#9c9c9c' font-size='12' font-weight='400' text-anchor='start'>Dashed line: the goal, 92%. Each percent is the last reading, 1 to 8 min before the reset. Rubato saw only the last 39 min of window 1.</text>
+<text x='20' y='342' fill='#9c9c9c' font-size='12' font-weight='400' text-anchor='start'>Why work stood still was not recorded by the version that recorded these windows.</text>
 </svg>

@@ -6,19 +6,23 @@ A plugin for Claude Code that paces background agents, so that the five-hour usa
 It learns what an hour of work costs you, tells how many agents fit until the reset and, if you ask it to, queues the rest.
 After installation it only records. It advises or holds agents only after you choose so.
 
+## New in 0.2
+
+- **It sees when tests hold the work.** While everything at work waits for tests or other long commands, Rubato says that more agents won’t help and advises none.
+- **It counts the weekly limit from the first day.** A heavy start of the week lowers the goal, even before Rubato has seen a whole week.
+- **A short status line:** `39% → 45% at reset · 7 agents`.
+- **A script can read the advice** from the store file, at no cost to the model.
+
+Also a `/rubato report`, a `≈` on every number Rubato counted itself, and plans without a five-hour limit are told so. All of it is checked by tests only so far, see [how far it is proven](#how-far-it-is-proven). The full list is in the [changelog](CHANGELOG.md).
+
 ## Why
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/windows-dark.svg">
-  <img alt="Five finished windows in a row: 85, 84, 63, 40 and 84 percent of the limit used" src="docs/windows-light.svg" width="760">
+  <img alt="Six five-hour windows in a row ended with 40, 84, 60, 52, 50 and 62 percent of the limit used, against a goal of 92; none ran out" src="docs/windows-light.svg" width="760">
 </picture>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/pace-dark.svg">
-  <img alt="Percent of the limit used during one window against an even pace: 30 percent an hour, then 4" src="docs/pace-light.svg" width="760">
-</picture>
-
-These are real readings of one person's account. They show the problem, not a benefit of Rubato: it held back no agent in these windows. A comparison with and without it comes later, see the [roadmap](ROADMAP.md).
+These are real windows of one person's account, taken from what Rubato 0.1 recorded in `log` mode. They show the problem, not a benefit of Rubato: it held back no agent in them. The reasons work stood still are not in that record. A comparison with and without Rubato comes later, see the [roadmap](ROADMAP.md).
 
 ## What `/rubato` shows
 
@@ -46,7 +50,7 @@ Turns Rubato itself started in this window: 0
 Two commands, the catalog and then the plugin. Claude Code 2.1.333 or later is needed (for the `session.state` event).
 
 ```
-claude plugin marketplace add <folder or repository>
+claude plugin marketplace add <address of this repository>
 claude plugin install rubato@rubato
 ```
 
@@ -126,5 +130,12 @@ Where Claude Code reports a weekly limit and never a five-hour one, `/rubato` sa
 | | |
 |---|---|
 | Tried live, with a small probe plugin before Rubato was written | the limits reach a plugin; a refused `Agent` call is not repeated by Claude; the queued call starts later and its report comes back to the same conversation; the end of a background command is seen |
-| Tests only (Claude Code 2.1.355, on a test bench, Linux) | everything Rubato itself does, including `auto`, the queue, the report, plans without a five-hour limit |
-| Not verified | live use of `auto`; that the pacing is of use; Windows and macOS; older builds of Claude Code; the chart panel on screen; what a plan without a five-hour limit really reports |
+| Tried live with Rubato 0.1 | recording in `log` and advice in `manual`, a little over a day, desktop app on Linux. Claude Code 2.1.330 installed the plugin but did not run `/rubato` |
+| Tests only (Claude Code 2.1.355, on a test bench, Linux) | everything new in 0.2.0, `auto`, the queue, plans without a five-hour limit |
+| Not verified | 0.2.0 in live use; `auto` in live use; that the pacing is of use; Windows and macOS; the chart panel on screen; what a plan without a five-hour limit really reports |
+
+## Tell us
+
+Tests are what this version is for. Please open an issue with what you expected, what happened, the version of Claude Code and your system. Leave out prompts, paths and names.
+
+[Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
