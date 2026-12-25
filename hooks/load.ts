@@ -36,8 +36,8 @@ const ENDLESS = /^(dev|serve|server|start|watch|up|preview|runserver|http\.serve
 
 /** Each command of a line: the program, then its script or subcommands, without paths, options or arguments. */
 function names(command: string): string[][] {
-  // What stands after `<<` is data.
-  return command.replace(/<<-?\s*['"]?[A-Za-z_][\s\S]*$/, '').split(/&&|\|\||[;|\n]/).flatMap(part => {
+  // A here-document is data: its body goes, the rest of its first line and what follows it stay.
+  return command.replace(/<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)(?:\n[\s\S]*?\n[ \t]*\2(?=\n|$)|[\s\S]*$)/g, '$3').split(/&&|\|\||[;|\n]/).flatMap(part => {
     const all = part.trim().split(/\s+/).filter(x => x !== '')
     while (all.length > 0 && (/^(\w+=|\d+$)/.test(all[0]!) || ['nice', 'time', 'exec', 'env', 'sudo', 'command', 'setsid', 'nohup', 'timeout'].includes(all[0]!))) all.shift()
     const program = base(all[0] ?? '')
@@ -64,9 +64,14 @@ export function kindOf(command: string): number | undefined {
 /** Whether it is named as tests are; `test -f` is not. */
 export const isTest = (command: string) => acts(command).some(x => x.some((w, i) => (i > 0 || w !== 'test') && TEST.test(w)))
 const acts = (command: string) => names(command).filter(x => !VIEW.test(x[0]!))
-/** A server or a watcher: it ends when told to, so nobody waits for it. */
-export const endless = (command: string) => /(^|\s)--(watch|serve)($|[\s=])|\btail\s+(-\w*f|--follow)/.test(command) ||
-  acts(command).some(x => x.slice(1).some(w => ENDLESS.test(w)))
+/** A server or a watcher: it ends when told to, so nobody waits for it. What is named a test is none, unless it
+ * watches; `node server.test.js` is a test. */
+export function endless(command: string): boolean {
+  if (/(^|\s)--(watch|serve)($|[\s=])|\btail\s+(-\w*f|--follow)/.test(command)) return true
+  const all = acts(command)
+  return all.some(x => x.some(w => /(^|[-_:])watch($|[-_:.])/.test(w))) ||
+    (!isTest(command) && all.some(x => x.slice(1).some(w => ENDLESS.test(w))))
+}
 
 /** A command this long is waited for, seconds. */
 const LONG = 60

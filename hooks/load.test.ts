@@ -86,7 +86,7 @@ describe('waits', () => {
 })
 
 test('a command is a test by its program, script or subcommand, not by its arguments', () => {
-  for (const x of ['npm test', 'cd a && npm run test:unit -- x', 'python3 -m pytest -q', 'dotnet test App.sln', 'bash tools/remote-test.sh wt', 'setsid nohup bash a/run_tests.sh > log 2>&1 &', 'timeout 600 claude plugin test .', 'python3 -I tools/affected-tests.py x', 'make && make test', 'pytest.exe -q', 'python -m unittest']) {
+  for (const x of ['npm test', 'cd a && npm run test:unit -- x', 'python3 -m pytest -q', 'dotnet test App.sln', 'bash tools/remote-test.sh wt', 'setsid nohup bash a/run_tests.sh > log 2>&1 &', 'timeout 600 claude plugin test .', 'python3 -I tools/affected-tests.py x', 'make && make test', 'pytest.exe -q', 'python -m unittest', 'cat > x <<EOF\nbody\nEOF\nnpm test', "cat <<'END' | tee a\nbody\nEND\nnpm test"]) {
     expect([x, isTest(x)]).toEqual([x, true])
   }
   for (const x of ['grep -n test a.ts', 'cat test.log', 'test -f a', 'npm install', 'ls tests/', 'git commit -m "add test"', 'bash latest.sh', 'ls test', 'grep -rn test src', 'git checkout test', 'cat > a <<EOF\nnpm test\nEOF']) {
@@ -129,10 +129,10 @@ test('the record of commands stays under 14 KB', () => {
 })
 
 test('servers and watchers are told apart from what ends', () => {
-  for (const x of ['npm run dev', 'npm start', 'yarn watch', 'docker compose up', 'ng serve', 'python -m http.server 8000', 'tsc --watch', 'cd a && npm run dev:api', 'python manage.py runserver', 'tail -f log']) {
+  for (const x of ['npm run dev', 'npm start', 'yarn watch', 'docker compose up', 'ng serve', 'python -m http.server 8000', 'tsc --watch', 'cd a && npm run dev:api', 'python manage.py runserver', 'tail -f log', 'npm run test:watch', 'jest --watch']) {
     expect([x, endless(x)]).toEqual([x, true])
   }
-  for (const x of ['npm run build', 'docker compose build', 'make test', 'rm -f a', 'grep watch a', 'git commit -m "start"', 'npx vite build']) {
+  for (const x of ['node server.test.js', 'bash start-tests.sh', 'python start_test.py', 'bash tools/remote-test.sh dev', 'cargo test server', 'docker compose up -d && npm test', 'npm run build', 'docker compose build', 'make test', 'rm -f a', 'grep watch a', 'git commit -m "start"', 'npx vite build']) {
     expect([x, endless(x)]).toEqual([x, false])
   }
   expect(kindOf('npm run build') === kindOf('npm run dev')).toBe(false)

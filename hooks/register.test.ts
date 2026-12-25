@@ -1530,3 +1530,51 @@ test('what is written for a script has an end and a mark of its account, and goe
   await say('log')
   expect(w.get('say')).toBe(undefined)
 })
+
+test('an agent that waits for its background tests is waiting, though nothing is heard of their end', async ($, on) => {
+  const { w, seen, start, pass } = await live(any($), on, {}, ['a'])
+  await (await start('bash tools/remote-test.sh wt', { bg: true, agentId: 'a' }))()
+  w.agents = []
+  w.still = ['a']
+  await pass(10)
+  expect(seen.line).toContain(WAITS)
+  expect(seen.toasts.some(x => x.includes('more, if'))).toBe(false)
+  // Back at work, then waiting for something else: the mark is gone.
+  w.still = []
+  w.agents = ['a']
+  await pass(5)
+  expect(seen.line).not.toContain('waiting for')
+  w.agents = []
+  w.still = ['a']
+  await pass(5)
+  expect(seen.line).not.toContain('waiting for')
+})
+
+test('one agent waits for its tests while another works: the advice about agents stays', async ($, on) => {
+  const { w, seen, start, pass } = await live(any($), on, {}, ['a', 'b'])
+  await (await start('npm test', { bg: true, agentId: 'a' }))()
+  w.agents = ['b']
+  w.still = ['a']
+  await pass(10)
+  expect(seen.line).not.toContain('waiting for')
+})
+
+test('an agent’s background command that is no test is a long one; its server is nothing', async ($, on) => {
+  const { w, seen, start, pass } = await live(any($), on, {}, ['a', 'b'])
+  await (await start('bash build.sh', { bg: true, agentId: 'a' }))()
+  await (await start('npm run dev', { bg: true, agentId: 'b' }))()
+  w.agents = []
+  w.still = ['a', 'b']
+  await pass(10)
+  expect(seen.line).toContain('waiting for long commands')
+  w.still = ['b']
+  await pass(5)
+  expect(seen.line).not.toContain('waiting for')
+})
+
+test('a session with no window of its own leaves another account’s word as it is', async ($, on) => {
+  const word = { t: START / MIN, till: START / MIN + 15, week: 1, line: 'theirs' }
+  const { w } = await auto(any($), on, { cfg: { mode: 'manual' }, say: word }, [], { limits: [] })
+  await w.clock.advance(10 * MIN)
+  expect(w.get('say')).toEqual(word)
+})

@@ -71,6 +71,8 @@ let weekly: ReturnType<typeof reading> = null
 let ran: Ran[] = []
 /** By task id. */
 const away = new Map<string, Away>()
+/** An agent's command left in the background: its end is not told, so it holds while the agent stands `waiting`. */
+const left = new Map<string, { t: number; test: boolean; stood: boolean }>()
 let fresh = 0
 let noted = 0
 // manual
@@ -101,6 +103,12 @@ async function mine($: EngineInterface) {
   const live = new Set(list.filter(x => ['pending', 'running', 'waiting'].includes(x.status)).map(x => x.parentId))
   const m = (await read($, me)).busy && !waiting ? 1 : 0
   const running = list.filter(x => x.status === 'running')
+  // Its mark goes once the agent is at work again after standing, or has ended.
+  for (const [id, mark] of left) {
+    const status = list.find(x => x.id === id)?.status
+    if (status === 'waiting') mark.stood = true
+    else if (mark.stood || (status !== 'pending' && status !== 'running')) left.delete(id)
+  }
   const by = tally([
     ...(m ? [[codeOf(await $.session.model().catch(() => undefined)), 1, 0] as const] : []),
     ...[...running.map(x => codeOf(x.model)), ...flows.values()].map(code => [code, 0, 1] as const),
@@ -108,6 +116,8 @@ async function mine($: EngineInterface) {
   return {
     m, by,
     ids: [...running.map(x => x.id), ...flows.keys()],
+    // Not one that waits for an agent of its own: that one is counted.
+    marks: [...left].filter(([id, mark]) => mark.stood && !live.has(id)).map(([, mark]) => mark),
     n: running.length + flows.size,
     // For the ceiling.
     still: list.filter(x => x.status === 'pending' || x.status === 'waiting').length,
@@ -116,7 +126,7 @@ async function mine($: EngineInterface) {
   }
 }
 
-async function crew($: EngineInterface, now: number, own: { m: number; n: number; ids: string[]; by: [number, number, number][] }): Promise<Crew & { wait: Wait | null }> {
+async function crew($: EngineInterface, now: number, own: { m: number; n: number; ids: string[]; marks: { t: number; test: boolean }[]; by: [number, number, number][] }): Promise<Crew & { wait: Wait | null }> {
   let { id } = await read($, me)
   if (id === '') id = (await update($, me, named)).id
   const kinds = away.size === 0 ? [] : ((await load($, 'cmd', isLoad))?.k ?? [])
@@ -127,10 +137,12 @@ async function crew($: EngineInterface, now: number, own: { m: number; n: number
   }
   const talk = waitOf('')
   const idle = own.m === 0 && (talk === null || ![...away.values()].some(a => a.who === ''))
-  const each = [...(idle ? [] : [talk]), ...own.ids.map(waitOf)]
+  // A minute, as for any command; six hours on, the mark says nothing.
+  const marked = own.marks.filter(x => now - x.t >= 1 && now - x.t < 360).map(x => (x.test ? 'tests' as const : 'long' as const))
+  const each = [...(idle ? [] : [talk]), ...own.ids.map(waitOf), ...marked]
   // 0: someone here does other things; 1: all of them wait; 2: all for tests.
   const wait = each.length === 0 || each.includes(null) ? 0 : each.every(x => x === 'tests') ? 2 : 1
-  const active = own.m + own.n > 0 || away.size > 0
+  const active = own.m + own.n > 0 || away.size > 0 || wait > 0
   const by = JSON.stringify([own.by, wait])
   if (own.m !== sent.m || own.n !== sent.n || by !== sent.by || (active && now - sent.t >= HEARTBEAT - 0.5)) {
     sent = { t: now, m: own.m, n: own.n, by }
@@ -709,9 +721,9 @@ export const register: Register = (on, options) => {
       const out = (r as { result?: { backgroundTaskId?: unknown; interrupted?: unknown } }).result
       const id = out?.backgroundTaskId
       const now = await clock()
-      // The end of an agent's background command is not told here.
       if (typeof id === 'string') {
         if (x.who === '') away.set(id, { ...x, bg: true })
+        else left.set(x.who, { t: x.t, test: x.test || left.get(x.who)?.test === true, stood: false })
       } else if (!('deny' in r && r.deny !== undefined)) {
         // A failed or broken-off one says nothing of the usual length.
         finished(now, x, ('isError' in r && r.isError) || out?.interrupted === true ? 0 : x.kind)
@@ -744,6 +756,7 @@ export const register: Register = (on, options) => {
       ran = []
       fresh = 0
       away.clear()
+      left.clear()
       await tail
       const all = await pump($, true)
       for (const key of await $.store.keys()) await $.store.delete(key)
