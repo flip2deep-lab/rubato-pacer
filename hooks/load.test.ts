@@ -86,7 +86,7 @@ describe('waits', () => {
 })
 
 test('a command is a test by its program, script or subcommand, not by its arguments', () => {
-  for (const x of ['npm test', 'cd a && npm run test:unit -- x', 'python3 -m pytest -q', 'dotnet test App.sln', 'bash tools/remote-test.sh wt', 'setsid nohup bash a/run_tests.sh > log 2>&1 &', 'timeout 600 claude plugin test .', 'python3 -I tools/affected-tests.py x', 'make && make test', 'pytest.exe -q', 'python -m unittest', 'cat > x <<EOF\nbody\nEOF\nnpm test', "cat <<'END' | tee a\nbody\nEND\nnpm test"]) {
+  for (const x of ['npm test', 'cd a && npm run test:unit -- x', 'python3 -m pytest -q', 'dotnet test App.sln', 'bash tools/remote-test.sh wt', 'setsid nohup bash a/run_tests.sh > log 2>&1 &', 'timeout 600 claude plugin test .', 'python3 -I tools/affected-tests.py x', 'make && make test', 'pytest.exe -q', 'python -m unittest', 'cat <<EOF > a && npm test\nbody\nEOF', 'cat > x <<EOF\nbody\nEOF\nnpm test', "cat <<'END' | tee a\nbody\nEND\nnpm test"]) {
     expect([x, isTest(x)]).toEqual([x, true])
   }
   for (const x of ['grep -n test a.ts', 'cat test.log', 'test -f a', 'npm install', 'ls tests/', 'git commit -m "add test"', 'bash latest.sh', 'ls test', 'grep -rn test src', 'git checkout test', 'cat > a <<EOF\nnpm test\nEOF']) {
