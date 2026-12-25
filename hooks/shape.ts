@@ -55,7 +55,7 @@ export type Win = {
 /** A model's code, conversations and agents of it at work now, and their hours. */
 export type By = [number, number, number, number, number]
 /** `plans`: number standing for a list of tasks, open when first seen, fewest since. */
-export type About = { by: By[]; stamp: number[]; plans: [number, number, number][]; changed: number }
+export type About = { by: By[]; stamp: number[]; plans: [number, number, number][]; changed: number; tests?: boolean; waited?: number }
 /** The mode changed inside the window, or there was a pause. */
 export const MIXED = 3
 export const EARLY = 1 // closed before its reset: another account or plan

@@ -47,6 +47,7 @@ export type Crew = {
   by?: [number, number, number][]
   stamp?: number[]
   plan?: { hash: number; open: number; changed: boolean }
+  wait?: 'long' | 'tests' | null
 }
 
 /** The next state of the window, and the window to close, if one ended. */

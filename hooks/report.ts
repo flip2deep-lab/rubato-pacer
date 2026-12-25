@@ -19,7 +19,7 @@ const fair = (r: Row) => !(r[10] & (EARLY | QUIET | STALE)) && r[19] >= WATCHED
 /** Hours of agents by model; what a row names no model for is not recorded. */
 function hours(rows: readonly Row[], w: Words): string {
   const all = rows.flatMap(r => {
-    const tail = r.slice(29)
+    const tail = r.slice(29, r.length - ((r.length - 29) % 3))
     const named = tail.flatMap((code, i) => (i % 3 === 0 ? [[code, 0, tail[i + 2]!] as const] : []))
     return [...named, [0, 0, Math.max(0, r[7] - named.reduce((s, q) => s + q[2], 0))] as const]
   })
@@ -84,6 +84,8 @@ export function report(hist: Hist | undefined, log: readonly Mark[] | undefined,
     const short = mode === 'log' ? undefined : shortfall(latest.at(-1)!, log)
     if (short !== undefined) lines.push(missed(short, w))
   }
+  const held = total(rows, r => (r.length > 29 && (r.length - 29) % 3 === 1 ? r.at(-1)! : 0))
+  if (held > 0) lines.push(w.waited(span(held, w)))
   lines.push(w.proof)
   return lines.join('\n')
 }

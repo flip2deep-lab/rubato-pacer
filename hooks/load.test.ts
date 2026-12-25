@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { KINDS, against, ended, isLoad, isTest, kindOf, note, strained, stuck, sum, teach, waits } from './load'
+import { KINDS, against, ended, isLoad, isTest, kindOf, note, strained, stuck, sum, teach, waits, endless } from './load'
 import type { Kind, Mark, Ran } from './load'
 
 const T = 30_000_000
@@ -43,7 +43,7 @@ describe('teach', () => {
 })
 
 describe('sum', () => {
-  const ran = (t: number, s: number, kind: number, x: number): Ran => ({ t: T + t, s, kind, x, test: false })
+  const ran = (t: number, s: number, kind: number, x: number): Ran => ({ t: T + t, s, kind, x, test: false, who: '' })
   test('takes the middle of the last five and the share of time in commands, what overlaps once', () => {
     const all = [ran(-40, 900, 1, 9), ran(-20, 600, 1, 1), ran(-22, 300, 2, 3), ran(-5, 300, 1, 2), ran(0, 300, 2, 4)]
     // 10 + 5 + 5 + 5 minutes of thirty: one of them lies within the first.
@@ -61,40 +61,35 @@ describe('sum', () => {
 })
 
 describe('waits', () => {
-  const done = (ago: number, min: number, test = false): Ran => ({ t: T - ago, s: min * 60, kind: 1, x: 0, test })
-  const away = (ago: number, more: object = {}) => [{ t: T - ago, kind: 7, test: false, bg: false, main: true, ...more }]
+  const done = (ago: number, min: number, test = false): Ran => ({ t: T - ago, s: min * 60, kind: 1, x: 0, test, who: '' })
+  const away = (ago: number, more: object = {}) => [{ t: T - ago, kind: 7, test: false, bg: false, who: '', ...more }]
   test('a command that has run a few minutes is waited for', () => {
-    expect(waits([], away(3), [], T, false)).toBe('long')
-    expect(waits([], away(2), [], T, false)).toBe(null)
-    expect(waits([], away(3, { test: true }), [], T, false)).toBe('tests')
+    expect(waits([], away(3), [], T)).toBe('long')
+    expect(waits([], away(2), [], T)).toBe(null)
+    expect(waits([], away(3, { test: true }), [], T)).toBe('tests')
   })
   test('or half of the last half hour went in long ones, the last of them just now', () => {
-    expect(waits([done(0, 15)], [], [], T, false)).toBe('long')
-    expect(waits([done(0, 14)], [], [], T, false)).toBe(null)
-    expect(waits([done(6, 20)], [], [], T, false)).toBe(null)
-    expect(waits(Array.from({ length: 40 }, (_, i) => done(i / 2, 0.9)), [], [], T, false)).toBe(null)
+    expect(waits([done(0, 15)], [], [], T)).toBe('long')
+    expect(waits([done(0, 14)], [], [], T)).toBe(null)
+    expect(waits([done(6, 20)], [], [], T)).toBe(null)
+    expect(waits(Array.from({ length: 40 }, (_, i) => done(i / 2, 0.9)), [], [], T)).toBe(null)
   })
   test('tests when they are half of the waiting or more', () => {
-    expect(waits([done(0, 10, true), done(10, 10)], [], [], T, false)).toBe('tests')
-    expect(waits([done(0, 9, true), done(9, 11)], [], [], T, false)).toBe('long')
+    expect(waits([done(0, 10, true), done(10, 10)], [], [], T)).toBe('tests')
+    expect(waits([done(0, 9, true), done(9, 11)], [], [], T)).toBe('long')
   })
   test('in the background only tests and kinds that have ended before: a server never ends', () => {
-    expect(waits([], away(20, { bg: true }), [], T, false)).toBe(null)
-    expect(waits([], away(20, { bg: true, test: true }), [], T, false)).toBe('tests')
-    expect(waits([], away(20, { bg: true }), [[7, 60, 1, 0, T]], T, false)).toBe('long')
-  })
-  test('a command of the conversation that stands on an approval is not waited for', () => {
-    expect(waits([], away(9), [], T, true)).toBe(null)
-    expect(waits([], away(9, { main: false }), [], T, true)).toBe('long')
-    expect(waits([], away(9, { bg: true, test: true }), [], T, true)).toBe('tests')
+    expect(waits([], away(20, { bg: true }), [], T)).toBe(null)
+    expect(waits([], away(20, { bg: true, test: true }), [], T)).toBe('tests')
+    expect(waits([], away(20, { bg: true }), [[7, 60, 1, 0, T]], T)).toBe('long')
   })
 })
 
 test('a command is a test by its program, script or subcommand, not by its arguments', () => {
-  for (const x of ['npm test', 'cd a && npm run test:unit -- x', 'python3 -m pytest -q', 'dotnet test App.sln', 'bash tools/remote-test.sh wt', 'setsid nohup bash a/run_tests.sh > log 2>&1 &', 'timeout 600 claude plugin test .', 'python3 -I tools/affected-tests.py x', 'make && make test']) {
+  for (const x of ['npm test', 'cd a && npm run test:unit -- x', 'python3 -m pytest -q', 'dotnet test App.sln', 'bash tools/remote-test.sh wt', 'setsid nohup bash a/run_tests.sh > log 2>&1 &', 'timeout 600 claude plugin test .', 'python3 -I tools/affected-tests.py x', 'make && make test', 'pytest.exe -q', 'python -m unittest']) {
     expect([x, isTest(x)]).toEqual([x, true])
   }
-  for (const x of ['grep -n test a.ts', 'cat test.log', 'test -f a', 'npm install', 'ls tests/', 'git commit -m "add test"', 'bash latest.sh']) {
+  for (const x of ['grep -n test a.ts', 'cat test.log', 'test -f a', 'npm install', 'ls tests/', 'git commit -m "add test"', 'bash latest.sh', 'ls test', 'grep -rn test src', 'git checkout test', 'cat > a <<EOF\nnpm test\nEOF']) {
     expect([x, isTest(x)]).toEqual([x, false])
   }
 })
@@ -114,7 +109,7 @@ test('one mark for a half hour, whoever adds to it', () => {
 
 test('a command away for twice its usual time counts before it ends', () => {
   const kinds: Kind[] = [[1, 600, 9, 0, T], [2, 600, 9, 0, T]]
-  const away = [25, 15, 90].map((ago, i) => ({ t: T - ago, kind: i + 1, test: false, bg: false, main: false }))
+  const away = [25, 15, 90].map((ago, i) => ({ t: T - ago, kind: i + 1, test: false, bg: false, who: 'a' }))
   expect(stuck(away, kinds, T).map(x => [x.kind, x.x])).toEqual([[1, 2.5]])
 })
 
@@ -131,4 +126,14 @@ test('the record of commands stays under 14 KB', () => {
   for (let i = 0; i < 700; i++) log = note(log, T + i * 30, { slow: 12.34, stand: 0.67, of: 25 })
   expect(isLoad({ k, log })).toBe(true)
   expect(JSON.stringify({ k, log }).length).toBeLessThan(14 * 1024)
+})
+
+test('servers and watchers are told apart from what ends', () => {
+  for (const x of ['npm run dev', 'npm start', 'yarn watch', 'docker compose up', 'ng serve', 'python -m http.server 8000', 'tsc --watch', 'cd a && npm run dev:api', 'python manage.py runserver', 'tail -f log']) {
+    expect([x, endless(x)]).toEqual([x, true])
+  }
+  for (const x of ['npm run build', 'docker compose build', 'make test', 'rm -f a', 'grep watch a', 'git commit -m "start"', 'npx vite build']) {
+    expect([x, endless(x)]).toEqual([x, false])
+  }
+  expect(kindOf('npm run build') === kindOf('npm run dev')).toBe(false)
 })

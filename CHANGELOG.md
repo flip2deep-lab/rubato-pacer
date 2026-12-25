@@ -9,10 +9,10 @@
 - A plan without a five-hour limit is told so and holds nobody (a spent week still holds).
 - A window that ends as the next one is told of is not closed early.
 - Includes the fix of 0.1.3.
-- Commands are timed again: the event used before never reaches a person's plugin, so nothing about commands was recorded.
-- `waiting for tests` / `long commands`: said when the session waits for them, and no agent is advised then.
+- Bash and PowerShell commands are timed again: the event used before never reaches a person's plugin, so nothing about commands was recorded.
+- `waiting for tests` / `long commands`: said only when every conversation and agent at work waits for one, and no agent is advised then; a window’s record keeps those minutes.
 - A shorter status line: `39% → 45% at reset · 7 agents`.
-- The last forecast and advice are in the store file under `say`, for a script to read.
+- The last forecast and advice are in the store file under `say`, for a script to read; it goes stale after 15 minutes.
 - With less than a week of history, a heavy start of the week lowers the goal.
 
 ## 0.1.3 (2026-12-24)

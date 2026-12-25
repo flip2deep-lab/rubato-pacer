@@ -51,11 +51,14 @@ export function seen(old: About | undefined, crew: Crew): About {
     const x = plans.find(q => q[0] === p.hash) ?? [p.hash, p.open, p.open]
     plans = [...plans.filter(q => q[0] !== p.hash), [p.hash, x[1], Math.min(x[2], p.open)]]
   }
-  return { by, stamp: stamp.length > 0 ? stamp : (old?.stamp ?? []), plans, changed }
+  return { by, stamp: stamp.length > 0 ? stamp : (old?.stamp ?? []), plans, changed, tests: crew.wait === 'tests', waited: old?.waited }
 }
 
 /** Hours by those at work since the last look. */
-export const counted = (x: About, h: number): About => ({ ...x, by: x.by.map(q => [q[0], q[1], q[2], q[3] + q[1] * h, q[4] + q[2] * h]) })
+export const counted = (x: About, h: number): About => ({
+  ...x, by: x.by.map(q => [q[0], q[1], q[2], q[3] + q[1] * h, q[4] + q[2] * h]),
+  waited: x.tests ? (x.waited ?? 0) + h * 60 : x.waited,
+})
 
 /** `Opus 5.6` from 10506; empty for no model, or one with an unknown name. */
 export function nameOf(code: number): string {
@@ -66,7 +69,8 @@ export function nameOf(code: number): string {
 }
 
 /** A row's tail: versions of Rubato and Claude Code, system, open tasks (1/0), tasks closed, minutes the computer
- * held, minutes there is to tell by (-1: not known), then model, conversation-hours, agent-hours. */
+ * held, minutes there is to tell by (-1: not known), then model, conversation-hours, agent-hours, and, where tests held all
+ * the work, those minutes. */
 export function more(win: Win, log: readonly Mark[] | undefined): number[] {
   const x = win.x
   if (x === undefined) return []
@@ -85,5 +89,7 @@ export function more(win: Win, log: readonly Mark[] | undefined): number[] {
   return [
     x.stamp[0] ?? 0, x.stamp[1] ?? 0, x.stamp[2] ?? 0, open, x.changed ? -1 : closed, ...heldBy(log, win.r),
     ...all.flatMap(q => [q[0], r2(q[1]), r2(q[2])]),
+    // Last and alone, so that rows with triples only still read.
+    ...(Math.round(x.waited ?? 0) > 0 ? [Math.round(x.waited!)] : []),
   ]
 }

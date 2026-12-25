@@ -151,10 +151,13 @@ test('/rubato tells the state; forget erases it and stays silent', async ($, on)
 /** A window at 40 %, three hours left, every hour at 8: one agent fits. */
 const CAL = { r: 0, b0: 8, s: [0, 0, 0, 0, 0] }
 const MIN = 60_000
-async function auto($: any, on: any, kept: Record<string, unknown> = {}, first = ['a'], more: { surfaces?: string[]; isInteractive?: boolean; hang?: boolean; limits?: unknown[]; bash?: (e: any) => unknown } = {}) {
+async function auto($: any, on: any, kept: Record<string, unknown> = {}, first = ['a'], more: { surfaces?: string[]; isInteractive?: boolean; hang?: boolean; limits?: unknown[]; bash?: (e: any) => unknown; ask?: (e: any) => Promise<unknown> } = {}) {
   const w = world(on, { cfg: { mode: 'auto' }, cal: CAL, ...kept })
   const seen = { ran: [] as any[], started: [] as any[], told: w.told, toasts: [] as string[], line: '', notes: [] as any[], answer: { result: { status: 'async_launched', agentId: 'q' } } as any }
-  on('tool.call', (_: any, e: any) => { if (e.tool === 'Bash' && more.bash) return more.bash(e); seen.ran.push(e); return { result: {} } })
+  on('tool.call', (_: any, e: any) => { seen.ran.push(e); return { result: {} } })
+  // The permission question stands between the call and the run.
+  on('tool.check', async (_: any, e: any) => (await more.ask?.(e)) ?? { decision: 'allow' })
+  on('tool.run', (_: any, e: any) => more.bash!(e) as never)
   on('classic.PostToolUse', () => ({}))
   on('agent.spawn', () => ({ model: 'm', agentId: 'z' }))
   on('session.surfaces', () => ({ value: more.surfaces ?? ['desktop'] }))
@@ -1297,20 +1300,22 @@ for (const [name, kept, told] of [
 
 /** As Claude Code really tells of commands: `classic.PostToolUse` never reaches a person's plugin, the built-in
  * guard sends the event past it. Only the call itself and the later notification arrive. */
-async function live($: any, on: any, kept: Record<string, unknown> = {}) {
+async function live($: any, on: any, kept: Record<string, unknown> = {}, agents: string[] = []) {
   const open: ((x: unknown) => void)[] = []
   let nth = 0
-  const answer = (e: any) => new Promise(done => open.push(() => done({ result: e.run_in_background ? { backgroundTaskId: `b${nth++}` } : {} })))
-  const x = await auto($, on, { cfg: { mode: 'manual' }, cal: { r: 0, b0: 2, s: [0, 0, 0, 0, 0] }, ...kept }, [], { bash: answer })
+  const answer = (e: any) => new Promise(done => open.push((out?: unknown) => done(out ?? { result: e.run_in_background ? { backgroundTaskId: `b${nth++}` } : { stdout: 'out' } })))
+  const asked: ((x?: unknown) => void)[] = []
+  const ask = (e: any) => (String(e.input?.command).startsWith('ask ') ? new Promise(done => asked.push(done)) : Promise.resolve(undefined))
+  const x = await auto($, on, { cfg: { mode: 'manual' }, cal: { r: 0, b0: 2, s: [0, 0, 0, 0, 0] }, ...kept }, agents, { bash: answer, ask })
   /** Begins a command; what it returns ends it. */
-  const start = async (command: string, more: { bg?: boolean; agentId?: string } = {}) => {
-    const call = $.tool.call({ tool: 'Bash', command, ...(more.bg ? { run_in_background: true } : {}), ...(more.agentId ? { agentId: more.agentId } : {}) })
+  const start = async (command: string, more: { bg?: boolean; agentId?: string; tool?: string } = {}) => {
+    const call = $.tool.call({ tool: more.tool ?? 'Bash', command, ...(more.bg ? { run_in_background: true } : {}), ...(more.agentId ? { agentId: more.agentId } : {}) })
     await x.w.clock.settle()
-    const end = open.pop()!
-    return () => (end(0), call)
+    const end = open.pop()
+    return (out?: unknown) => (end?.(out as never), call)
   }
   /** A command that runs for `takes` minutes; in the background it returns at once. */
-  const bash = async (command: string, takes = 0, more: { bg?: boolean; agentId?: string } = {}) => {
+  const bash = async (command: string, takes = 0, more: { bg?: boolean; agentId?: string; tool?: string } = {}) => {
     const end = await start(command, more)
     if (!more.bg) await x.w.clock.advance(takes * MIN)
     return end()
@@ -1323,7 +1328,13 @@ async function live($: any, on: any, kept: Record<string, unknown> = {}) {
   }
   const note = (id: string, status = 'completed') =>
     $.prompt.submit({ text: `<task-id>${id}</task-id><status>${status}</status>`, origin: { kind: 'task-notification' } })
-  return { ...x, start, bash, pass, note }
+  /** Answers the permission question that stands. */
+  const answerAsk = async (out?: unknown) => {
+    asked.pop()!(out ?? { decision: 'allow' })
+    await x.w.clock.settle()
+    return open.pop()
+  }
+  return { ...x, start, bash, pass, note, answerAsk }
 }
 const WAITS = 'waiting for tests; more agents won’t help'
 
@@ -1347,6 +1358,7 @@ test('tests in the background while the conversation waits: said, and no agent i
 
 test('long commands that are not named tests are not called tests', async ($, on) => {
   const { seen, bash, pass } = await live(any($), on)
+  await any($).turn.start({ text: '', turnId: 't' })
   await bash('bash /x/wait-for-it.sh log', 9)
   await bash('bash /x/wait-for-it.sh log', 9)
   await pass(5)
@@ -1403,5 +1415,115 @@ test('the last forecast and advice are written for a script to read, with no mod
 test('in log nothing is advised, so nothing is written for a script', async ($, on) => {
   const { w, measure } = await auto(any($), on, { cfg: { mode: 'log' } }, [])
   await measure()
+  expect(w.get('say')).toBe(undefined)
+})
+
+test('a server left running is never waited for, whatever was built with the same program before', async ($, on) => {
+  const { seen, bash, pass, w } = await live(any($), on, {}, [])
+  await bash('npm run build', 1)
+  await bash('docker compose build', 1)
+  await bash('npm run dev', 0, { bg: true })
+  await bash('docker compose up', 0, { bg: true })
+  await bash('npm run watch', 0, { bg: true })
+  await bash('python3 -m http.server', 0, { bg: true })
+  await bash('npx vite', 0, { bg: true })
+  await pass(10)
+  expect(seen.line).not.toContain('waiting for')
+  await pass(120)
+  expect(seen.line).not.toContain('waiting for')
+  expect(w.get('say').line).not.toContain('waiting for')
+})
+
+test('one agent of four that runs tests does not hold the work; four of four do', async ($, on) => {
+  const { seen, start, pass } = await live(any($), on, {}, ['a', 'b', 'c', 'd'])
+  const first = await start('npm test', { agentId: 'a' })
+  await pass(10)
+  expect(seen.line).not.toContain('waiting for')
+  const rest = []
+  for (const agentId of ['b', 'c', 'd']) rest.push(await start('npm test', { agentId }))
+  await pass(10)
+  expect(seen.line).toContain(WAITS)
+  await rest.pop()!()
+  await pass(5)
+  expect(seen.line).not.toContain('waiting for')
+  for (const end of [first, ...rest]) await end()
+})
+
+test('another session at work keeps the advice about agents, though this one waits', async ($, on) => {
+  const now = START / MIN
+  const beats = { 's:busy': { t: now + 10, m: 0, n: 3 }, 's:waits': { t: now + 10, m: 0, n: 0, wait: 2 } }
+  const { seen, bash, pass } = await live(any($), on, beats, [])
+  await bash('npm test', 0, { bg: true })
+  await pass(10)
+  expect(seen.line).not.toContain('waiting for')
+})
+
+test('the result of a command comes back as it was', async ($, on) => {
+  const { start } = await live(any($), on)
+  const end = await start('npm test')
+  const out = { result: { stdout: 'seen', stderr: '', interrupted: false }, text: 'seen' }
+  expect(await end(out)).toEqual(out)
+})
+
+test('time at a permission question is not the command’s, for an agent as for the conversation', async ($, on) => {
+  const { w, seen, pass, answerAsk } = await live(any($), on, {}, ['a'])
+  const call = any($).tool.call({ tool: 'Bash', command: 'ask npm test', agentId: 'a' })
+  await w.clock.settle()
+  await pass(20)
+  expect(seen.line).not.toContain('waiting for')
+  const end = await answerAsk()
+  end!(undefined)
+  await call
+  await pass(35)
+  expect(seen.line).not.toContain('waiting for')
+  expect(w.get('cmd')?.k ?? []).toEqual([])
+})
+
+test('a refused command, a failed one and a broken-off one teach no usual length', async ($, on) => {
+  const { w, start, bash, pass, answerAsk } = await live(any($), on, {}, [])
+  const call = any($).tool.call({ tool: 'Bash', command: 'ask make all' })
+  await w.clock.settle()
+  await answerAsk({ decision: 'deny', reason: 'no' })
+  await call
+  for (const out of [{ result: { stdout: '' }, isError: true }, { result: { interrupted: true } }, { deny: 'no' }]) {
+    const end = await start('npm ci')
+    await w.clock.advance(2 * MIN)
+    await end(out)
+  }
+  await bash('cargo build', 2)
+  await pass(35)
+  expect(w.get('cmd').k.length).toBe(1)
+})
+
+test('PowerShell is timed as Bash is', async ($, on) => {
+  const { seen, start, pass } = await live(any($), on, {}, [])
+  const end = await start('npm test', { tool: 'PowerShell' })
+  await pass(10)
+  expect(seen.line).toContain(WAITS)
+  await end()
+})
+
+test('the record of a window keeps the minutes tests held the work, and /rubato tells them', async ($, on) => {
+  const { w, say, bash, pass, note, measure } = await live(any($), on, {}, [])
+  await bash('npm test', 0, { bg: true })
+  await pass(60)
+  await note('b0')
+  await w.clock.advance(3 * HOUR)
+  w.limits = limits(2, START + 9 * HOUR)
+  await any($).session.measure({ context: {}, rateLimits: w.limits, changed: ['rateLimits'] })
+  await w.clock.advance(2_000)
+  const row = w.get('hist').rows[0]
+  expect((row.length - 29) % 3).toBe(1)
+  expect(row.at(-1) >= 50 && row.at(-1) <= 65).toBe(true)
+  expect(await say('report')).toContain('Waiting for tests')
+})
+
+test('what is written for a script has an end and a mark of its account, and goes with the advice', async ($, on) => {
+  const { w, say, measure } = await auto(any($), on, { cfg: { mode: 'manual' } }, [])
+  await measure()
+  const said = w.get('say')
+  expect(said.till - said.t).toBe(15)
+  expect(said.week).toBe(w.get('win').w.r)
+  await say('log')
   expect(w.get('say')).toBe(undefined)
 })

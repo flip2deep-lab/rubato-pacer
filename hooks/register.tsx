@@ -10,7 +10,7 @@ import { advise, judge } from './judge'
 import type { Advice, Verdict } from './judge'
 import { APART, IDLE, tasks } from './plan'
 import { goal, learn, plain as firstPrice, priceOf } from './pace'
-import { SPAN, against, ended, isLoad, isTest, kindOf, note, stuck, sum, teach, waits, worth } from './load'
+import { SPAN, against, ended, endless, isLoad, isTest, kindOf, note, stuck, sum, teach, waits, worth } from './load'
 import type { Away, Ran, Wait } from './load'
 import { QUEUED, TWIN, PATIENCE, almost, bare, dropped, failed, give, isPlaces, nudge, plain, take, tooLong } from './queue'
 import { HEARTBEAT, MIXED, MODES, SILENT, TARGET, isBeat, isCal, isHist, isWin } from './shape'
@@ -72,8 +72,6 @@ let ran: Ran[] = []
 /** By task id. */
 const away = new Map<string, Away>()
 let fresh = 0
-/** Times the session began to wait: for an approval, or for background work. */
-let asks = 0
 let noted = 0
 // manual
 type Told = Advice | Hold | 'hung'
@@ -93,6 +91,8 @@ let spoke = 0
 const minutes = async ($: EngineInterface) => (await $.clock.now()) / 60_000
 /** Until somebody chooses, and when the choice is lost: only watch. */
 const FIRST: Mode = 'log'
+/** Minutes what is written for a script holds. */
+const STALE_SAY = 15
 const settings = async ($: EngineInterface): Promise<Cfg> => (await load($, 'cfg', isCfg)) ?? { mode: FIRST }
 
 async function mine($: EngineInterface) {
@@ -107,6 +107,7 @@ async function mine($: EngineInterface) {
   ])
   return {
     m, by,
+    ids: [...running.map(x => x.id), ...flows.keys()],
     n: running.length + flows.size,
     // For the ceiling.
     still: list.filter(x => x.status === 'pending' || x.status === 'waiting').length,
@@ -115,13 +116,20 @@ async function mine($: EngineInterface) {
   }
 }
 
-async function crew($: EngineInterface, now: number, own: { m: number; n: number; by: [number, number, number][] }): Promise<Crew & { wait: Wait | null }> {
+async function crew($: EngineInterface, now: number, own: { m: number; n: number; ids: string[]; by: [number, number, number][] }): Promise<Crew & { wait: Wait | null }> {
   let { id } = await read($, me)
   if (id === '') id = (await update($, me, named)).id
   const kinds = away.size === 0 ? [] : ((await load($, 'cmd', isLoad))?.k ?? [])
-  const mineWaits = waits(ran, away.values(), kinds, now, waiting)
-  // 0: no wait; 1: long commands; 2: tests.
-  const wait = mineWaits === null ? 0 : mineWaits === 'long' ? 1 : 2
+  // The conversation and every agent on its own. One that works while its command is in the background does not wait.
+  const waitOf = (who: string) => {
+    const mine = (x: { who: string; bg?: boolean }) => x.who === who && !(who === '' && own.m > 0 && x.bg)
+    return waits(ran.filter(mine), [...away.values()].filter(mine), kinds, now)
+  }
+  const talk = waitOf('')
+  const idle = own.m === 0 && (talk === null || ![...away.values()].some(a => a.who === ''))
+  const each = [...(idle ? [] : [talk]), ...own.ids.map(waitOf)]
+  // 0: someone here does other things; 1: all of them wait; 2: all for tests.
+  const wait = each.length === 0 || each.includes(null) ? 0 : each.every(x => x === 'tests') ? 2 : 1
   const active = own.m + own.n > 0 || away.size > 0
   const by = JSON.stringify([own.by, wait])
   if (own.m !== sent.m || own.n !== sent.n || by !== sent.by || (active && now - sent.t >= HEARTBEAT - 0.5)) {
@@ -129,7 +137,8 @@ async function crew($: EngineInterface, now: number, own: { m: number; n: number
     await $.store.set(`s:${id}`, { t: Math.round(now * 10) / 10, m: own.m, n: own.n, by: own.by, wait })
   }
   const waited = wait > 0 ? [wait] : []
-  let busy = own.m + own.n > 0 || wait > 0 ? 1 : 0
+  // Whether nobody anywhere does other things than wait.
+  let held = wait > 0 || own.m + own.n === 0
   const all = { m: own.m, n: own.n, sessions: 1 }
   const models = [...own.by]
   for (const key of (await $.store.keys()).filter(isId)) {
@@ -141,14 +150,13 @@ async function crew($: EngineInterface, now: number, own: { m: number; n: number
       all.n += beat.n
       all.sessions += 1
       if (beat.wait) waited.push(beat.wait)
-      if (beat.wait || beat.m + beat.n > 0) busy += 1
+      else if (beat.m + beat.n > 0) held = false
       // An older version says no models.
       models.push(...(Array.isArray(beat.by) ? beat.by : [[0, beat.m, beat.n] as [number, number, number]]))
     }
   }
-  // Said when half of those at work wait, or more.
-  const held = waited.length > 0 && waited.length * 2 >= busy
-  return { ...all, by: tally(models), wait: !held ? null : waited.includes(2) ? 'tests' : 'long' }
+  const why = !held || waited.length === 0 ? null : waited.every(x => x === 2) ? 'tests' : 'long'
+  return { ...all, by: tally(models), wait: why }
 }
 
 /** The window of the five hours, if it is this account's. */
@@ -232,9 +240,10 @@ async function look($: EngineInterface, limits: readonly Limit[], fresh: boolean
   await show($, how, now, all.n, own, all.wait)
 }
 
-function finished(t: number, s: number, kind: number, test: boolean): void {
+function finished(t: number, a: Away, kind: number): void {
+  const s = (t - a.t) * 60
   if (!worth(s) || ran.length >= 500) return
-  ran.push({ t, s, kind, x: 0, test })
+  ran.push({ t, s, kind, x: 0, test: a.test, who: a.who, bg: a.bg })
   fresh += 1
 }
 
@@ -366,9 +375,11 @@ async function show($: EngineInterface, how: Cfg, now: number, n: number, own: {
   const text = [line(v, n, held.length, win, now), ...extra].filter(x => x !== undefined && x !== '').join(' · ')
   $.ui.status(text === '' ? undefined : text)
   const kind: Told = stuck > 0 ? 'hung' : (hold ?? advise(v, n))
-  // For a script: the last forecast and advice, at no cost to the model. Times are minutes since 1970.
-  await $.store.set('say', {
-    t: Math.round(now * 10) / 10, mode: how.mode, reset: win?.r ?? null, used: v.know ? Math.round(v.used) : (win?.p ?? null),
+  // For a script: the last forecast and advice, at no cost to the model. Times are minutes since 1970; after `till`
+  // it is stale. `week`, the weekly reset, tells accounts apart. A session with no window of its own writes nothing.
+  const t = Math.round(now * 10) / 10
+  if (win !== undefined) await $.store.set('say', {
+    t, till: t + STALE_SAY, week: win.w?.r ?? null, mode: how.mode, reset: win.r, used: v.know ? Math.round(v.used) : win.p,
     end: v.know ? Math.round(v.end) : null, agents: n, can: v.know ? v.can : null, advice: named ?? kind, line: text,
   })
   if (kind !== last) since = now
@@ -640,7 +651,6 @@ export const register: Register = (on, options) => {
     const now = e.status === 'waiting'
     if (now !== waiting) {
       waiting = now
-      if (now) asks += 1
       poke($)
     }
     return next(e)
@@ -683,29 +693,34 @@ export const register: Register = (on, options) => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  // `classic.PostToolUse` never comes to a person's plugin, so the call itself is timed. No `catch`: it would run the command again.
-  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-    if (off || typeof e.command !== 'string') return next(e)
+  // `classic.PostToolUse` never comes to a person's plugin. At `tool.run` the call is allowed: a permission question
+  // is not in the time.
+  on('tool.run', { tool: ['Bash', 'PowerShell'] }, async ($, e, next) => {
+    const command = (e as { command?: unknown }).command
+    if (off || typeof command !== 'string' || endless(command)) return next(e)
     const clock = () => minutes($).catch(() => 0)
-    const main = e.agentId === undefined
-    const x: Away = { t: await clock(), kind: kindOf(e.command) ?? 0, test: isTest(e.command), bg: e.run_in_background === true, main }
+    const bg = (e as { run_in_background?: unknown }).run_in_background === true
+    const x: Away = { t: await clock(), kind: kindOf(command) ?? 0, test: isTest(command), bg, who: e.agentId ?? '' }
     if (x.t === 0 || away.size >= 100) return next(e)
     const key = e.tool_use_id
-    const asked = asks
     away.set(key, x)
     try {
       const r = await next(e)
-      const id = (r as { result?: { backgroundTaskId?: unknown } }).result?.backgroundTaskId
+      const out = (r as { result?: { backgroundTaskId?: unknown; interrupted?: unknown } }).result
+      const id = out?.backgroundTaskId
       const now = await clock()
       // The end of an agent's background command is not told here.
       if (typeof id === 'string') {
-        if (main) away.set(id, { ...x, bg: true })
-      } else if (!(main && asked !== asks) && !('deny' in r && r.deny !== undefined)) finished(now, (now - x.t) * 60, x.kind, x.test)
+        if (x.who === '') away.set(id, { ...x, bg: true })
+      } else if (!('deny' in r && r.deny !== undefined)) {
+        // A failed or broken-off one says nothing of the usual length.
+        finished(now, x, ('isError' in r && r.isError) || out?.interrupted === true ? 0 : x.kind)
+      }
       return r
     } finally {
       away.delete(key)
     }
-  })
+  }).catch(($, e, next) => next(e))
 
   // A background command came back. It is only read here, and passed on as it is.
   on('prompt.submit', { origin: { kind: 'task-notification' } }, async ($, e, next) => {
@@ -714,7 +729,7 @@ export const register: Register = (on, options) => {
     if (done !== undefined && a !== undefined) {
       away.delete(done.id)
       const now = await minutes($)
-      finished(now, (now - a.t) * 60, done.ok ? a.kind : 0, a.test)
+      finished(now, a, done.ok ? a.kind : 0)
     }
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -738,6 +753,7 @@ export const register: Register = (on, options) => {
     if (word === 'log' || word === 'manual' || word === 'auto') {
       off = false
       await $.store.set('cfg', { mode: word })
+      if (word === 'log') await $.store.delete('say')
       void queue($)
       return { text: word === 'log' ? w.setLog : word === 'manual' ? w.setManual : w.setAuto }
     }
