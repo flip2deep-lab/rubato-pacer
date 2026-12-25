@@ -1,0 +1,37 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 760 330' width='760' height='330' role='img' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif'><title>Percent of the limit used during window 2, against an even pace to the goal of 92 percent</title><rect width='760' height='330' fill='#0d1117'/>
+<text x='20' y='30' fill='#efefef' font-size='17' font-weight='600' text-anchor='start'>Work comes in bursts, so the pace is hard to judge by eye</text>
+<text x='20' y='52' fill='#9c9c9c' font-size='13' font-weight='400' text-anchor='start'>Window 2 from the chart above, percent of the five-hour limit used</text>
+<line x1='60' x2='660' y1='270.0' y2='270.0' stroke='#2a2f36'/>
+<text x='52' y='274.0' fill='#9c9c9c' font-size='12' font-weight='400' text-anchor='end'>0%</text>
+<line x1='60' x2='660' y1='222.5' y2='222.5' stroke='#2a2f36'/>
+<text x='52' y='226.5' fill='#9c9c9c' font-size='12' font-weight='400' text-anchor='end'>25%</text>
+<line x1='60' x2='660' y1='175.0' y2='175.0' stroke='#2a2f36'/>
+<text x='52' y='179.0' fill='#9c9c9c' font-size='12' font-weight='400' text-anchor='end'>50%</text>
+<line x1='60' x2='660' y1='127.5' y2='127.5' stroke='#2a2f36'/>
+<text x='52' y='131.5' fill='#9c9c9c' font-size='12' font-weight='400' text-anchor='end'>75%</text>
+<line x1='60' x2='660' y1='80.0' y2='80.0' stroke='#2a2f36'/>
+<text x='52' y='84.0' fill='#9c9c9c' font-size='12' font-weight='400' text-anchor='end'>100%</text>
+<text x='60.0' y='290' fill='#9c9c9c' font-size='12' font-weight='400' text-anchor='middle'>0 h</text>
+<text x='180.0' y='290' fill='#9c9c9c' font-size='12' font-weight='400' text-anchor='middle'>1 h</text>
+<text x='300.0' y='290' fill='#9c9c9c' font-size='12' font-weight='400' text-anchor='middle'>2 h</text>
+<text x='420.0' y='290' fill='#9c9c9c' font-size='12' font-weight='400' text-anchor='middle'>3 h</text>
+<text x='540.0' y='290' fill='#9c9c9c' font-size='12' font-weight='400' text-anchor='middle'>4 h</text>
+<text x='660.0' y='290' fill='#9c9c9c' font-size='12' font-weight='400' text-anchor='middle'>5 h</text>
+<line x1='60.0' y1='270.0' x2='660.0' y2='95.20000000000002' stroke='#9c9c9c' stroke-width='1.5' stroke-dasharray='5 5'/>
+<polyline points='104.0,249.1 158.0,220.6 218.0,192.1 278.0,188.3 338.0,173.1 398.0,165.5 458.0,144.6 518.0,133.2 578.0,121.8 638.0,110.4' fill='none' stroke='#338ced' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'/>
+<circle cx='104.0' cy='249.1' r='4' fill='#338ced' stroke='#0d1117' stroke-width='2'/>
+<circle cx='158.0' cy='220.6' r='4' fill='#338ced' stroke='#0d1117' stroke-width='2'/>
+<circle cx='218.0' cy='192.1' r='4' fill='#338ced' stroke='#0d1117' stroke-width='2'/>
+<circle cx='278.0' cy='188.3' r='4' fill='#338ced' stroke='#0d1117' stroke-width='2'/>
+<circle cx='338.0' cy='173.1' r='4' fill='#338ced' stroke='#0d1117' stroke-width='2'/>
+<circle cx='398.0' cy='165.5' r='4' fill='#338ced' stroke='#0d1117' stroke-width='2'/>
+<circle cx='458.0' cy='144.6' r='4' fill='#338ced' stroke='#0d1117' stroke-width='2'/>
+<circle cx='518.0' cy='133.2' r='4' fill='#338ced' stroke='#0d1117' stroke-width='2'/>
+<circle cx='578.0' cy='121.8' r='4' fill='#338ced' stroke='#0d1117' stroke-width='2'/>
+<circle cx='638.0' cy='110.4' r='4' fill='#338ced' stroke='#0d1117' stroke-width='2'/>
+<text x='150' y='192' fill='#efefef' font-size='13' font-weight='400' text-anchor='end'>30% an hour</text>
+<text x='262' y='172' fill='#efefef' font-size='13' font-weight='400' text-anchor='middle'>4% an hour</text>
+<text x='652.0' y='124.4' fill='#efefef' font-size='13' font-weight='400' text-anchor='start'>84% used</text>
+<text x='664.0' y='89.20000000000002' fill='#9c9c9c' font-size='12' font-weight='400' text-anchor='start'>even pace</text>
+<text x='20' y='318' fill='#9c9c9c' font-size='12' font-weight='400' text-anchor='start'>Dots are readings, about every 30 minutes. The dashed line is an even pace to the goal of 92%.</text>
+</svg>

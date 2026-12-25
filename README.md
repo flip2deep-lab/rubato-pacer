@@ -1,8 +1,24 @@
 # Rubato
 
-Experimental, 0.2.0. A plugin for Claude Code that paces background agents, so that the five-hour usage limit is neither exhausted early nor left unused.
+> **Test version, 0.2.0.** Rubato is early and experimental, and it is not yet proven that it helps. After installation it only records. Try it in `log` first, and use `auto` only if you accept that it may start turns of its own.
+
+A plugin for Claude Code that paces background agents, so that the five-hour usage limit is neither exhausted early nor left unused.
 It learns what an hour of work costs you, tells how many agents fit until the reset and, if you ask it to, queues the rest.
 After installation it only records. It advises or holds agents only after you choose so.
+
+## Why
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/windows-dark.svg">
+  <img alt="Five finished windows in a row: 85, 84, 63, 40 and 84 percent of the limit used" src="docs/windows-light.svg" width="760">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pace-dark.svg">
+  <img alt="Percent of the limit used during one window against an even pace: 30 percent an hour, then 4" src="docs/pace-light.svg" width="760">
+</picture>
+
+These are real readings of one person's account. They show the problem, not a benefit of Rubato: it held back no agent in these windows. A comparison with and without it comes later, see the [roadmap](ROADMAP.md).
 
 ## What `/rubato` shows
 
