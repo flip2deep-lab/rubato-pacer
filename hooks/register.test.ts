@@ -1307,3 +1307,76 @@ for (const [name, kept, told] of [
     expect([seen.toasts.length, w.turns]).toEqual([0, 0])
   })
 }
+
+/** As Claude Code really tells of commands: `classic.PostToolUse` never reaches a person's plugin, the built-in
+ * guard sends the event past it. Only the call itself and the later notification arrive. */
+async function live($: any, on: any, kept: Record<string, unknown> = {}) {
+  let back: ((x: unknown) => void) | undefined
+  let nth = 0
+  on('tool.call', (_: any, e: any) => new Promise(done => {
+    back = () => done({ result: e.run_in_background ? { backgroundTaskId: `b${nth++}` } : {} })
+  }))
+  const x = await auto($, on, { cfg: { mode: 'manual' }, cal: { r: 0, b0: 2, s: [0, 0, 0, 0, 0] }, ...kept }, [])
+  /** A command that runs for `takes` minutes; in the background it returns at once. */
+  const bash = async (command: string, takes = 0, more: { bg?: boolean; agentId?: string } = {}) => {
+    const call = $.tool.call({ tool: 'Bash', command, ...(more.bg ? { run_in_background: true } : {}), ...(more.agentId ? { agentId: more.agentId } : {}) })
+    await x.w.clock.settle()
+    if (!more.bg) await x.w.clock.advance(takes * MIN)
+    back!(0)
+    return call
+  }
+  const pass = async (minutes: number) => {
+    for (let t = 0; t < minutes; t += 5) {
+      await x.w.clock.advance(5 * MIN)
+      await x.measure()
+    }
+  }
+  const note = (id: string, status = 'completed') =>
+    $.prompt.submit({ text: `<task-id>${id}</task-id><status>${status}</status>`, origin: { kind: 'task-notification' } })
+  return { ...x, bash, pass, note }
+}
+const WAITS = 'waiting for tests; more agents won’t help'
+
+test('tests in the background while the conversation waits: said, and no agent is asked for', async ($, on) => {
+  const { w, seen, bash, pass, note, say } = await live(any($), on)
+  await bash('setsid nohup bash /x/private-tests.sh --all > log 2>&1 &', 0, { bg: true })
+  await pass(20)
+  expect(seen.line).toContain(WAITS)
+  expect(seen.toasts.some(x => x.includes('more, if'))).toBe(false)
+  expect(await say('')).toContain(WAITS)
+  const text = '<task-id>b0</task-id><status>completed</status>'
+  expect((await note('b0')).text).toBe(text)
+  await pass(30)
+  expect(seen.line).not.toContain('waiting for')
+  expect(await say('')).not.toContain('waiting for')
+  // No name, path or command text is kept.
+  expect(JSON.stringify(w.keys().map(k => w.get(k)))).not.toContain('private')
+})
+
+test('long commands that are not named tests are not called tests', async ($, on) => {
+  const { seen, bash, pass } = await live(any($), on)
+  await bash('bash /x/wait-for-it.sh log', 9)
+  await bash('bash /x/wait-for-it.sh log', 9)
+  await pass(5)
+  expect(seen.line).toContain('waiting for long commands; more agents won’t help')
+})
+
+test('fast tests, and a server left running, say nothing', async ($, on) => {
+  const { seen, bash, pass, w } = await live(any($), on)
+  await bash('npm run dev', 0, { bg: true })
+  for (let i = 0; i < 10; i++) {
+    await bash('npm test', 0.3)
+    await bash('make all', 0.2, { agentId: 'a' })
+    await pass(5)
+  }
+  expect(seen.line).not.toContain('waiting for')
+  // And what was run is on record.
+  expect(w.get('cmd').k.length).toBe(2)
+})
+
+test('another session that waits for tests is heard here', async ($, on) => {
+  const now = START / MIN
+  const { seen, pass } = await live(any($), on, { 's:other': { t: now, m: 0, n: 0, wait: 2 } })
+  await pass(5)
+  expect(seen.line).toContain(WAITS)
+})
