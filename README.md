@@ -75,7 +75,11 @@ The mode is one for all sessions that share a settings folder. In `auto` the cei
 
 **`auto` can start turns of its own**, which spend the limit: when a queued agent could not be started or waited over an hour. Near 95% it also asks Claude, inside the running turn, to save the work. `/rubato` shows how many turns it started. `log` and `manual` start none.
 
-In `manual` and `auto` room for an agent is not always advice to start one: none is advised within 40 minutes of the reset, while at least two agents, and no fewer than are at work, wait for background work of their own or an approval, or (named in `manual` only) while commands crawl with agents standing in them. An agent listed as running while the percent stands still is pointed out as possibly stuck. For a window that ended short of its goal `/rubato report` lists what was seen; whether there was work to give more agents, Rubato cannot tell.
+The status line reads like `39% → 45% at reset · 7 agents`: used now, the forecast and the agents at work in all sessions, always in English. The ceiling, the spread and the reasons are in `/rubato`.
+
+**Waiting for tests or other long commands.** When a Bash command has run for 3 minutes, or commands of a minute and longer took half of the last half hour, Rubato says `waiting for tests; more agents won’t help` (or `long commands`) and advises no agent. "Tests" are commands whose program, script or subcommand says so (`npm test`, `pytest`, `run-tests.sh`). A background command counts while it runs only if it is such a test or its kind has ended before, so a server left running says nothing. It is said when at least half of the sessions at work wait. These thresholds are chosen by the project, not measured.
+
+In `manual` and `auto` room for an agent is not always advice to start one: none is advised within 40 minutes of the reset, while at least two agents, and no fewer than are at work, wait for background work of their own or an approval, or (named in `manual` only) while commands crawl and take most of the time. An agent listed as running while the percent stands still is pointed out as possibly stuck. For a window that ended short of its goal `/rubato report` lists what was seen; whether there was work to give more agents, Rubato cannot tell.
 
 With a plan named, `manual` and `auto` remind you when there is room, no agent of this session works or waits, more than 40 minutes are left to the reset and the plan has open tasks (`- [ ]`): after five minutes of that, at most once in 30 minutes, and not again until the open count or the five-hour window changes. When the list of tasks itself changes (marks do not count), Rubato asks you to name the plan again. It stays silent while the session waits for your answer. After a five-hour reset, before any new reading, it reminds once and says so. In `manual` nothing goes to Claude. In `auto`, if a turn is running, Claude gets the reminder inside it; sent in the last step of a turn, it may begin the next one, which `/rubato` counts among the turns Rubato started.
 
@@ -88,7 +92,7 @@ With a plan named, `manual` and `auto` remind you when there is room, no agent o
 | the five-hour and weekly percent and their reset times, as Claude Code reports them | what a single agent or conversation costs, tokens, money |
 | agents of this session and their status; agents of workflows | agents of sessions that do not run Rubato, and work on other computers |
 | how many conversations and agents work in other sessions that share the settings folder | whether they wait for you, or for each other |
-| how long Bash commands took | whether there is more permitted work to hand out |
+| how long Bash commands took, and which run now (not the background commands of agents) | whether there is more permitted work to hand out |
 | open tasks of the plan you named | which account a session belongs to |
 
 ## Without a five-hour limit
@@ -97,9 +101,10 @@ Where Claude Code reports a weekly limit and never a five-hour one, `/rubato` sa
 
 ## What it reads and stores
 
-- **Bash commands are observed after they end.** Rubato does not change or delay the call itself, but it reads the command and how long it took, to learn how the computer keeps up.
+- **Bash calls are timed.** Rubato does not change the call or its result; it reads the command, when it started and when it ended, to learn how the computer keeps up and whether the session waits.
+- **For a script of yours**, `manual` and `auto` keep the key `say` in the store file (`plugins/store/rubato_*.json` in the settings folder), at no cost to the model: `t` (minutes since 1970, when written), `mode`, `reset` (minutes), `used` and `end` (percent, `end` is the forecast), `agents`, `can` (agents that fit), `advice` (`more`, `fewer`, `fine`, `unknown`, `tests`, `long`, `late`, `slow`, `stands`, `hung`) and `line` (the status line). Unknown values are `null`. Ignore it when `t` is old.
 - The notices of finished background tasks are read for their number and outcome, passed on unchanged and not stored.
-- Of a command only a short hash of its kind and its usual duration are stored. The hash is not salted: somebody who has the file can guess common commands, such as `npm test`, from a word list.
+- Of a command only a short hash of its kind (program with subcommand or script name) and its usual duration are stored. The hash is not salted: somebody who has the file can guess common commands, such as `npm test`, from a word list.
 - The plan file you name with `/rubato plan` is read to count its tasks. Its absolute path, a number standing for the list of tasks and the time of the last reminder are kept in the session's memory only, not in the file below; in `auto` the reminder to Claude names the path.
 - With each window are kept, as numbers: the model codes (family and version, never another name) with their hours, the versions of Rubato and Claude Code, the system, whether the named plan had open tasks and how many were closed, and the minutes commands crawled. While a window is open it also holds, for a named plan, the number standing for its list and the open counts.
 - Everything else stored is numbers and random session marks. No prompts, paths, names or accounts. Nothing is sent anywhere.
