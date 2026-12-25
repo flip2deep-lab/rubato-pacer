@@ -173,7 +173,7 @@ async function look($: EngineInterface, limits: readonly Limit[], fresh: boolean
   const seen = { five: reading(limits, 'five_hour', now), week: reading(limits, 'seven_day', now), fresh, moved }
   const plan = await read($, agreed)
   const file = plan.path === '' ? undefined : await readPlan($, plan.path)
-  const all: Crew = {
+  const all: Crew & { wait: Wait | null } = {
     ...(await crew($, now, await mine($))),
     stamp: await stamp($),
     plan: file && { hash: file.hash, open: file.open, changed: file.hash !== plan.hash },
