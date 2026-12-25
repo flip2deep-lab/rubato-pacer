@@ -13,7 +13,7 @@ After installation it only records. It advises or holds agents only after you ch
 - **A short status line:** `39% → 45% at reset · 7 agents`.
 - **A script can read the advice** from the store file, at no cost to the model.
 
-Also a `/rubato report`, a `≈` on every number Rubato counted itself, and plans without a five-hour limit are told so. All of it is checked by tests only so far, see [how far it is proven](#how-far-it-is-proven). The full list is in the [changelog](CHANGELOG.md).
+Also a `/rubato report`, a `≈` on every number Rubato counted itself, and plans without a five-hour limit are told so. Live use of it has only just begun, see [how far it is proven](#how-far-it-is-proven). The full list is in the [changelog](CHANGELOG.md).
 
 ## Why
 
@@ -79,7 +79,9 @@ The mode is one for all sessions that share a settings folder. In `auto` the cei
 
 **`auto` can start turns of its own**, which spend the limit: when a queued agent could not be started or waited over an hour. Near 95% it also asks Claude, inside the running turn, to save the work. `/rubato` shows how many turns it started. `log` and `manual` start none.
 
-The status line reads like `39% → 45% at reset · 7 agents`: used now, the forecast and the agents at work in all sessions, always in English. The ceiling, the spread and the reasons are in `/rubato`.
+The status line reads like `39% → 45% at reset · 7 agents`: used now, the forecast and the agents at work in all sessions, always in English. The spread and the reasons are in `/rubato`.
+
+**The ceiling counts for advice too.** In `manual` Rubato never advises more agents than the ceiling (5 at first). With six at work it says to start no new ones even when the forecast is well below the goal, and 0.2.0 does not say that the ceiling is the reason. If you want more at once, raise it in `settings.json`: `"pluginConfigs": { "rubato@rubato": { "options": { "agents": 7 } } }`.
 
 **Waiting for tests or other long commands.** Rubato says `waiting for tests; more agents won’t help` (or `long commands`), and advises no agent, only when 100 % of those at work (every conversation and agent, in every session) wait for a command: while even one of them does anything else, the advice about agents stays as it was. One waits when its Bash or PowerShell command has run for 3 minutes, or commands of a minute and longer took half of the last half hour; time at a permission question does not count. "Tests" are commands whose program, script or subcommand says so (`npm test`, `pytest`, `run-tests.sh`). A background command of the conversation counts while it runs only if the conversation has no turn going and it is such a test or its kind has ended before; an agent's counts for as long as the agent stands waiting after it (its end is not told to Rubato), from the first minute. Servers and watchers (`npm run dev`, `docker compose up`, `--watch`, `tail -f`) never count. These thresholds are chosen by the project, not measured.
 
@@ -131,8 +133,9 @@ Where Claude Code reports a weekly limit and never a five-hour one, `/rubato` sa
 |---|---|
 | Tried live, with a small probe plugin before Rubato was written | the limits reach a plugin; a refused `Agent` call is not repeated by Claude; the queued call starts later and its report comes back to the same conversation; the end of a background command is seen |
 | Tried live with Rubato 0.1 | recording in `log` and advice in `manual`, a little over a day, desktop app on Linux. Claude Code 2.1.330 installed the plugin but did not run `/rubato` |
-| Tests only (Claude Code 2.1.355, on a test bench, Linux) | everything new in 0.2.0, `auto`, the queue, plans without a five-hour limit |
-| Not verified | 0.2.0 in live use; `auto` in live use; that the pacing is of use; Windows and macOS; the chart panel on screen; what a plan without a five-hour limit really reports |
+| Seen live with Rubato 0.2.0, in `manual`, for less than an hour (desktop app, Linux) | the update from 0.1.3 kept the mode and the record; the short status line, the forecast and the advice for a script were written with six agents at work |
+| Tests only (Claude Code 2.1.355, on a test bench, Linux) | the rest of what is new in 0.2.0, `auto`, the queue, plans without a five-hour limit |
+| Not verified | 0.2.0 over whole windows; whether its forecasts hold; `auto` in live use; that the pacing is of use; Windows and macOS; the chart panel on screen; what a plan without a five-hour limit really reports |
 
 ## Tell us
 
