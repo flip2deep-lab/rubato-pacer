@@ -1,4 +1,4 @@
-// Whether this computer keeps up: commands against their usual length. Told in `manual` only; holds nobody.
+// Whether commands hold the work: waiting for them to end, or all of them crawling. Holds nobody.
 
 import { fnv, nums, r2 } from './shape'
 
@@ -18,8 +18,8 @@ export type Kind = [number, number, number, number, number]
 export type Mark = [number, number, number, number]
 export type Load = { k: Kind[]; log: Mark[] }
 /** A command sent to the background and not yet back. */
-export type Away = { t: number; kind: number; agent: boolean }
-export type Ran = { t: number; s: number; kind: number; x: number; agent: boolean }
+export type Away = { t: number; kind: number; test: boolean; bg: boolean; main: boolean }
+export type Ran = { t: number; s: number; kind: number; x: number; test: boolean }
 
 export function isLoad(x: unknown): x is Load {
   const o = x as Load
@@ -27,19 +27,70 @@ export function isLoad(x: unknown): x is Load {
     Array.isArray(o.log) && o.log.every(q => nums(q, 4))
 }
 
-/** Program and subcommand as a number: the text is not kept. */
-export function kindOf(command: string): number | undefined {
-  for (const part of command.split(/&&|\|\||[;|\n]/)) {
+const SHELLS = /^(bash|sh|zsh|python[\d.]*|node|pwsh|powershell)$/
+const TEST = /(^|[-_:.])(tests?|spec)($|[-_:.])|^(pytest|jest|vitest|rspec|ctest|tox|phpunit|playwright|cypress|nextest)$/
+const base = (x: string) => x.replace(/^.*[/\\]/, '').replace(/['"]/g, '')
+
+/** Each command of a line: the program, then its script or subcommands, without paths, options or arguments. */
+function names(command: string): string[][] {
+  return command.split(/&&|\|\||[;|\n]/).flatMap(part => {
     const all = part.trim().split(/\s+/).filter(x => x !== '')
-    while (all.length > 0 && (/^\w+=/.test(all[0]!) || ['nice', 'time', 'exec', 'env', 'sudo', 'command'].includes(all[0]!))) all.shift()
-    const program = all[0]?.replace(/^.*[/\\]/, '').replace(/['"]/g, '')
-    if (!program || ['cd', '.', 'source', 'export', 'set', 'echo', 'true', 'mkdir'].includes(program)) continue
-    // A wait is as long as it was told to be.
-    if (['sleep', 'wait', 'timeout'].includes(program)) return undefined
-    const sub = all[1] !== undefined && /^[a-z][a-z:-]*$/.test(all[1]) ? all[1] : ''
-    return fnv(`${program} ${sub}`)
+    while (all.length > 0 && (/^(\w+=|\d+$)/.test(all[0]!) || ['nice', 'time', 'exec', 'env', 'sudo', 'command', 'setsid', 'nohup', 'timeout'].includes(all[0]!))) all.shift()
+    const program = base(all[0] ?? '')
+    if (program === '' || ['cd', '.', 'source', 'export', 'set', 'echo', 'true', 'mkdir'].includes(program)) return []
+    const out = [program]
+    for (const word of all.slice(1)) {
+      const shell = out.length === 1 && SHELLS.test(program)
+      if (word === '-m' || (shell && word.startsWith('-') && word !== '-c')) continue
+      if (shell && !word.startsWith('-')) out.push(base(word))
+      else if (out.length < 3 && /^[a-z][a-z:-]*$/.test(word)) out.push(word)
+      else break
+    }
+    return [out]
+  })
+}
+
+/** Program and subcommand or script as a number: the text is not kept. */
+export function kindOf(command: string): number | undefined {
+  const x = names(command)[0]
+  // A wait is as long as it was told to be.
+  return x === undefined || ['sleep', 'wait'].includes(x[0]!) || /^\s*timeout\s/.test(command) ? undefined : fnv(`${x[0]} ${x[1] ?? ''}`)
+}
+
+/** Whether it is named as tests are; `test -f` is not. */
+export const isTest = (command: string) => names(command).some(x => x.some((w, i) => (i > 0 || w !== 'test') && TEST.test(w)))
+
+/** A command this long is waited for, seconds. */
+const LONG = 60
+/** Minutes one command runs before it is waited for, and minutes after which a wait is over. */
+const NOW = 3
+const OVER = 6
+export type Wait = 'long' | 'tests'
+
+/** Minutes of the last half hour covered by these `[from, to]`; what overlaps counts once. */
+function covered(spans: readonly [number, number][], now: number): number {
+  let end = now - SPAN
+  let all = 0
+  for (const [from, to] of [...spans].sort((a, b) => a[0] - b[0])) {
+    all += Math.max(0, to - Math.max(from, end))
+    end = Math.max(end, to)
   }
-  return undefined
+  return all
+}
+const span = (x: Ran): [number, number] => [x.t - x.s / 60, x.t]
+
+/** Whether the session waits for commands: one has run a few minutes, or half of the last half hour went in long
+ * ones. Of those in the background, only tests and kinds that have ended before: a server never ends. */
+export function waits(ran: readonly Ran[], away: Iterable<Away>, kinds: readonly Kind[], now: number, asks: boolean): Wait | null {
+  const running = [...away].filter(a => (!a.bg || a.test || kinds.some(k => k[0] === a.kind)) && !(a.main && !a.bg && asks) && now - a.t >= 1)
+  const all = [
+    ...ran.filter(x => x.s >= LONG).map(x => ({ at: span(x), test: x.test })),
+    ...running.map(a => ({ at: [a.t, now] as [number, number], test: a.test })),
+  ]
+  const long = running.some(a => now - a.t >= NOW)
+  const share = covered(all.map(x => x.at), now)
+  if (!long && (share < SPAN / 2 || !all.some(x => now - x.at[1] < OVER))) return null
+  return covered(all.filter(x => x.test).map(x => x.at), now) * 2 >= share ? 'tests' : 'long'
 }
 
 /** A command against the usual length of its kind; 0 when that is not known or tells nothing. */
@@ -63,15 +114,13 @@ export function teach(kinds: readonly Kind[], kind: number, s: number, now: numb
 const r1 = (x: number) => Math.round(x * 10) / 10
 
 type Told = { slow: number; stand: number; of: number }
-/** The last half hour; undefined with too little to go by. `agents`: their hours in it. */
-export function sum(ran: readonly Ran[], now: number, agents: number): Told | undefined {
+/** The last half hour; undefined with too little to go by. `stand`: the share of it that commands took. */
+export function sum(ran: readonly Ran[], now: number): Told | undefined {
   const late = ran.filter(x => now - x.t < SPAN)
   const told = late.filter(x => x.x > 0).slice(-5)
   if (told.length < 3 || new Set(told.map(x => x.kind)).size < 2) return undefined
   const mid = told.map(x => x.x).sort((a, b) => a - b)
-  // Only the part of a command that lies within the half hour.
-  const stood = late.filter(x => x.agent).reduce((s, x) => s + Math.min(x.s / 60, x.t - (now - SPAN)), 0) / 60
-  return { slow: r2(mid[mid.length >> 1]!), stand: agents > 0 ? Math.min(1, r2(stood / agents)) : 0, of: told.length }
+  return { slow: r2(mid[mid.length >> 1]!), stand: r2(covered(late.map(span), now) / SPAN), of: told.length }
 }
 
 export const worth = (s: number) => s >= SHORT
@@ -88,7 +137,7 @@ export function note(log: readonly Mark[], now: number, x: Told): Mark[] {
 }
 /** Still away at twice the usual length. */
 export const stuck = (away: Iterable<Away>, kinds: readonly Kind[], now: number): Ran[] =>
-  [...away].map(a => ({ t: now, s: (now - a.t) * 60, kind: a.kind, x: against(kinds, a.kind, (now - a.t) * 60), agent: false }))
+  [...away].map(a => ({ t: now, s: (now - a.t) * 60, kind: a.kind, x: against(kinds, a.kind, (now - a.t) * 60), test: a.test }))
     .filter(x => x.x >= 2)
 /** Which background task a notification speaks of, and whether it went well. */
 export function ended(text: string): { id: string; ok: boolean } | undefined {

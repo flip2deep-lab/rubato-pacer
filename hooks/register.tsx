@@ -10,8 +10,8 @@ import { advise, judge } from './judge'
 import type { Advice, Verdict } from './judge'
 import { APART, IDLE, tasks } from './plan'
 import { goal, learn, plain as firstPrice, priceOf } from './pace'
-import { SPAN, against, ended, isLoad, kindOf, note, stuck, sum, teach, worth } from './load'
-import type { Away, Ran } from './load'
+import { SPAN, against, ended, isLoad, isTest, kindOf, note, stuck, sum, teach, waits, worth } from './load'
+import type { Away, Ran, Wait } from './load'
 import { QUEUED, TWIN, PATIENCE, almost, bare, dropped, failed, give, isPlaces, nudge, plain, take, tooLong } from './queue'
 import { HEARTBEAT, MIXED, MODES, SILENT, TARGET, isBeat, isCal, isHist, isWin } from './shape'
 import type { Limit, Mode, Settings, Win } from './shape'
@@ -72,7 +72,8 @@ let ran: Ran[] = []
 /** By task id. */
 const away = new Map<string, Away>()
 let fresh = 0
-let worked: [number, number][] = []
+/** Times the session began to wait: for an approval, or for background work. */
+let asks = 0
 let noted = 0
 // manual
 type Told = Advice | Hold | 'hung'
@@ -114,15 +115,21 @@ async function mine($: EngineInterface) {
   }
 }
 
-async function crew($: EngineInterface, now: number, own: { m: number; n: number; by: [number, number, number][] }): Promise<Crew> {
+async function crew($: EngineInterface, now: number, own: { m: number; n: number; by: [number, number, number][] }): Promise<Crew & { wait: Wait | null }> {
   let { id } = await read($, me)
   if (id === '') id = (await update($, me, named)).id
-  const active = own.m + own.n > 0
-  const by = JSON.stringify(own.by)
+  const kinds = away.size === 0 ? [] : ((await load($, 'cmd', isLoad))?.k ?? [])
+  const mineWaits = waits(ran, away.values(), kinds, now, waiting)
+  // 0: no wait; 1: long commands; 2: tests.
+  const wait = mineWaits === null ? 0 : mineWaits === 'long' ? 1 : 2
+  const active = own.m + own.n > 0 || away.size > 0
+  const by = JSON.stringify([own.by, wait])
   if (own.m !== sent.m || own.n !== sent.n || by !== sent.by || (active && now - sent.t >= HEARTBEAT - 0.5)) {
     sent = { t: now, m: own.m, n: own.n, by }
-    await $.store.set(`s:${id}`, { t: Math.round(now * 10) / 10, m: own.m, n: own.n, by: own.by })
+    await $.store.set(`s:${id}`, { t: Math.round(now * 10) / 10, m: own.m, n: own.n, by: own.by, wait })
   }
+  const waited = wait > 0 ? [wait] : []
+  let busy = own.m + own.n > 0 || wait > 0 ? 1 : 0
   const all = { m: own.m, n: own.n, sessions: 1 }
   const models = [...own.by]
   for (const key of (await $.store.keys()).filter(isId)) {
@@ -133,11 +140,15 @@ async function crew($: EngineInterface, now: number, own: { m: number; n: number
       all.m += beat.m
       all.n += beat.n
       all.sessions += 1
+      if (beat.wait) waited.push(beat.wait)
+      if (beat.wait || beat.m + beat.n > 0) busy += 1
       // An older version says no models.
       models.push(...(Array.isArray(beat.by) ? beat.by : [[0, beat.m, beat.n] as [number, number, number]]))
     }
   }
-  return { ...all, by: tally(models) }
+  // Said when half of those at work wait, or more.
+  const held = waited.length > 0 && waited.length * 2 >= busy
+  return { ...all, by: tally(models), wait: !held ? null : waited.includes(2) ? 'tests' : 'long' }
 }
 
 /** The window of the five hours, if it is this account's. */
@@ -217,48 +228,48 @@ async function look($: EngineInterface, limits: readonly Limit[], fresh: boolean
     break
   }
   const own = await mine($)
-  await weigh($, now, own.n)
-  await show($, how, now, all.n, own)
+  await weigh($, now)
+  await show($, how, now, all.n, own, all.wait)
 }
 
-function finished(t: number, s: number, kind: number, agent: boolean): void {
+function finished(t: number, s: number, kind: number, test: boolean): void {
   if (!worth(s) || ran.length >= 500) return
-  ran.push({ t, s, kind, x: 0, agent })
+  ran.push({ t, s, kind, x: 0, test })
   fresh += 1
 }
 
 /** Every half hour with commands in it: what was usual, and how far from it this one was. */
-async function weigh($: EngineInterface, now: number, n: number): Promise<void> {
-  worked = [...worked.filter(x => now - x[0] < SPAN), [now, n]]
+async function weigh($: EngineInterface, now: number): Promise<void> {
   // Waits half an hour, so one command is not learned before it is weighed.
   if (noted === 0) noted = now
   if ((fresh === 0 && away.size === 0) || now - noted < SPAN) return
   noted = now
-  const agents = worked.slice(1).reduce((s, [t], i) => s + (worked[i]![1] * Math.min(SILENT, t - worked[i]![0])) / 60, 0)
   for (const [id, a] of away) if (now - a.t > 360) away.delete(id)
   const late = fresh === 0 ? [] : ran.slice(-fresh)
   fresh = 0
   await swap($, 'cmd', isLoad, old => {
     const kinds = old?.k ?? []
     ran = ran.map(x => (x.x === 0 ? { ...x, x: against(kinds, x.kind, x.s) } : x)).filter(x => now - x.t < SPAN)
-    const x = sum([...ran, ...stuck(away.values(), kinds, now)], now, agents)
+    const x = sum([...ran, ...stuck(away.values(), kinds, now)], now)
     const log = x === undefined ? (old?.log ?? []) : note(old?.log ?? [], now, x)
-    // Nothing is learned while commands crawl.
-    return { k: crawling(log, now) ? kinds : late.reduce((k, c) => teach(k, c.kind, c.s, now), kinds), log }
+    // Nothing is learned while commands crawl; a wait or a failed one teaches nothing.
+    return { k: crawling(log, now) ? kinds : late.reduce((k, c) => (c.kind === 0 ? k : teach(k, c.kind, c.s, now)), kinds), log }
   })
 }
 
 /** The verdict and what stands against its plain advice: a reason to add nobody, or an agent that may be stuck.
  * `watch` follows the percent standing still. */
-async function doubts($: EngineInterface, mode: Mode, now: number, n: number, parked: number, watch = false) {
+async function doubts($: EngineInterface, mode: Mode, now: number, n: number, parked: number, wait: Wait | null, watch = false) {
   const win = await known($, now)
   if (watch) still = flat(still, win, n, now)
   const v = await verdict($, now, n, win)
   const price = win === undefined ? null : priceOf(await load($, 'cal', isCal), win)
   // Crawling is only named to a person: the record is not yet checked.
   const crawl = mode === 'manual' && crawling((await load($, 'cmd', isLoad))?.log, now)
-  const hold = v.know && v.can > n ? holdBack(v.left, n, parked, crawl) : null
-  return { v, win, hold, stuck: hung(still, price?.c ?? null, now), why: hold === null ? '' : reason(hold, parked, w) }
+  // Being over what fits is still said; a wait is named whatever the room.
+  const hold = v.know && v.can < n ? null : (wait ?? (v.know && v.can > n ? holdBack(v.left, n, parked, crawl) : null))
+  const named = wait ?? hold
+  return { v, win, hold, stuck: hung(still, price?.c ?? null, now), why: named === null ? '' : reason(named, parked, w) }
 }
 
 async function readText($: EngineInterface, path: string): Promise<string | undefined> {
@@ -341,12 +352,12 @@ async function told($: EngineInterface): Promise<string | undefined> {
 }
 
 /** The status line, and a toast when changed advice stays: in `auto` only of a stuck agent. */
-async function show($: EngineInterface, how: Cfg, now: number, n: number, own: { n: number; still: number; parked: number }): Promise<void> {
+async function show($: EngineInterface, how: Cfg, now: number, n: number, own: { n: number; still: number; parked: number }, wait: Wait | null): Promise<void> {
   if (how.mode === 'log') {
     idle = 0
     return $.ui.status(undefined)
   }
-  const { v, win, hold, stuck, why } = await doubts($, how.mode, now, n, own.parked, true)
+  const { v, win, hold, stuck, why } = await doubts($, how.mode, now, n, own.parked, wait, true)
   const running = win !== undefined && now < win.r
   if (running) past = win.r
   const text = line(v, n, held.length, w, win, now)
@@ -372,7 +383,7 @@ async function show($: EngineInterface, how: Cfg, now: number, n: number, own: {
   const nobody = own.n === 0 && own.still === 0 && held.length === 0 && !paused(how, now) && !waiting
   const room = v.know && v.can > n && hold === null && stuck === 0
   // Past the reset, with no reading yet, the limit is free unless the week is spent.
-  const reset = !running && past > 0 && now >= past && !(await weekFull($, now)) ? past : 0
+  const reset = wait === null && !running && past > 0 && now >= past && !(await weekFull($, now)) ? past : 0
   await remind($, how, now, nobody && (room || reset > 0), reset)
 }
 
@@ -622,6 +633,7 @@ export const register: Register = (on, options) => {
     const now = e.status === 'waiting'
     if (now !== waiting) {
       waiting = now
+      if (now) asks += 1
       poke($)
     }
     return next(e)
@@ -664,19 +676,29 @@ export const register: Register = (on, options) => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  on('classic.PostToolUse', async ($, e, next) => {
-    const command = (e.tool_input as { command?: unknown } | null)?.command
-    if (!off && e.tool_name === 'Bash' && typeof command === 'string') {
-      const kind = kindOf(command)
-      const id = (e.tool_response as { backgroundTaskId?: unknown } | null)?.backgroundTaskId
-      const agent = e.agent_id !== undefined
-      if (kind === undefined) return next(e)
+  // `classic.PostToolUse` never comes to a person's plugin, so the call itself is timed. No `catch`: it would run the command again.
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    if (off || typeof e.command !== 'string') return next(e)
+    const clock = () => minutes($).catch(() => 0)
+    const main = e.agentId === undefined
+    const x: Away = { t: await clock(), kind: kindOf(e.command) ?? 0, test: isTest(e.command), bg: e.run_in_background === true, main }
+    if (x.t === 0 || away.size >= 100) return next(e)
+    const key = e.tool_use_id
+    const asked = asks
+    away.set(key, x)
+    try {
+      const r = await next(e)
+      const id = (r as { result?: { backgroundTaskId?: unknown } }).result?.backgroundTaskId
+      const now = await clock()
+      // The end of an agent's background command is not told here.
       if (typeof id === 'string') {
-        if (!agent && away.size < 100) away.set(id, { t: await minutes($), kind, agent })
-      } else finished(await minutes($), (e.duration_ms ?? 0) / 1000, kind, agent)
+        if (main) away.set(id, { ...x, bg: true })
+      } else if (!(main && asked !== asks) && !('deny' in r && r.deny !== undefined)) finished(now, (now - x.t) * 60, x.kind, x.test)
+      return r
+    } finally {
+      away.delete(key)
     }
-    return next(e)
-  }).catch(($, e, next) => next(e))
+  })
 
   // A background command came back. It is only read here, and passed on as it is.
   on('prompt.submit', { origin: { kind: 'task-notification' } }, async ($, e, next) => {
@@ -685,8 +707,7 @@ export const register: Register = (on, options) => {
     if (done !== undefined && a !== undefined) {
       away.delete(done.id)
       const now = await minutes($)
-      // An agent does not stand while its command is in the background.
-      if (done.ok) finished(now, (now - a.t) * 60, a.kind, false)
+      finished(now, (now - a.t) * 60, done.ok ? a.kind : 0, a.test)
     }
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -750,7 +771,7 @@ export const register: Register = (on, options) => {
     const own = await mine($)
     const all = await crew($, now, own)
     const how = await settings($)
-    const { v, win, stuck, why } = await doubts($, how.mode, now, all.n, own.parked)
+    const { v, win, stuck, why } = await doubts($, how.mode, now, all.n, own.parked, all.wait)
     const last = (await load($, 'hist', isHist))?.rows.at(-1)
     const none = await noFive($, now)
     const cal = await load($, 'cal', isCal)

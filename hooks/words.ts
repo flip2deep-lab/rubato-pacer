@@ -50,6 +50,8 @@ const en = {
   started: (what: string) => `Started from the queue: ${what}`,
   failed: (what: string) => `Could not start: ${what}`,
   lost: (n: number) => `${n} queued tasks were lost when their session closed.`,
+  tests: 'waiting for tests; more agents won’t help',
+  long: 'waiting for long commands; more agents won’t help',
   late: 'Add no agents: too little time is left to the reset for a new one to get into its task.',
   slow: 'Add no agents: commands take much longer than usual and agents stand in them. Run fewer of them.',
   stands: (n: number) => `Add no agents: agents waiting for background work of their own or an approval: ${n}. Run fewer or merged runs.`,
@@ -140,6 +142,8 @@ const ru: Words = {
   started: what => `Запущено из очереди: ${what}`,
   failed: what => `Не удалось запустить: ${what}`,
   lost: n => `Сессия закрылась, задач из очереди пропало: ${n}.`,
+  tests: 'ждём тесты, агенты не помогут',
+  long: 'ждём долгие команды, агенты не помогут',
   late: 'Агентов не добавлять: до сброса слишком мало времени, новый не успеет войти в задачу.',
   slow: 'Агентов не добавлять: команды идут заметно дольше обычного, и агенты стоят в них. Нужно меньше прогонов.',
   stands: n => `Агентов не добавлять: ждущих агентов (своя фоновая работа или одобрение): ${n}. Нужно меньше прогонов или объединить их.`,
@@ -229,6 +233,8 @@ const zh: Words = {
   started: what => `已从队列启动：${what}`,
   failed: what => `无法启动：${what}`,
   lost: n => `会话关闭，队列中的 ${n} 个任务已丢失。`,
+  tests: '正在等待测试；增加代理没有帮助',
+  long: '正在等待耗时命令；增加代理没有帮助',
   late: '不要增加代理：距重置时间太短，新代理来不及进入任务。',
   slow: '不要增加代理：命令耗时明显长于平时，代理卡在命令里。请减少运行次数。',
   stands: n => `不要增加代理：有 ${n} 个代理在等待自己的后台任务或批准。请减少或合并运行。`,
@@ -271,7 +277,7 @@ const zh: Words = {
 }
 
 /** The words for why nobody should be added. */
-export const held = (hold: 'late' | 'slow' | 'stands', parked: number, w: Words) =>
+export const held = (hold: 'late' | 'slow' | 'stands' | 'tests' | 'long', parked: number, w: Words) =>
   hold === 'stands' ? w.stands(parked) : w[hold]
 
 const all: Record<Lang, Words> = { en, ru, zh }

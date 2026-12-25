@@ -1,7 +1,7 @@
 // Why room for an agent is not yet a reason to start one, and why a window ended short. No `$` here.
 // Every threshold in this file is chosen by the project.
 import { SPAN, strained } from './load'
-import type { Mark } from './load'
+import type { Mark, Wait } from './load'
 import { EARLY, QUIET, SILENT, STRETCH, WINDOW } from './shape'
 import type { Row, Win } from './shape'
 
@@ -12,16 +12,16 @@ const DUE = 2
 /** A window this many points under its goal is one that ended short. */
 const SHORT = 5
 
-export type Hold = 'late' | 'slow' | 'stands'
+export type Hold = 'late' | 'slow' | 'stands' | Wait
 /** What speaks against a new agent although one fits: `left` hours, `n` at work, `parked` waiting. */
-export function holdBack(left: number, n: number, parked: number, crawl: boolean): Hold | null {
+export function holdBack(left: number, n: number, parked: number, crawl: boolean): Exclude<Hold, Wait> | null {
   if (left * 60 <= RAMP) return 'late'
   if (crawl) return 'slow'
   // One alone is no queue.
   return parked >= 2 && parked >= n ? 'stands' : null
 }
 
-/** Begins as `strained` says, lasts until under 1.5 times usual or under half of the agents stand. */
+/** Begins as `strained` says, lasts until under 1.5 times usual or under half of the time goes in commands. */
 export function crawling(log: readonly Mark[] | undefined, now: number): boolean {
   let on = false
   let at = -Infinity

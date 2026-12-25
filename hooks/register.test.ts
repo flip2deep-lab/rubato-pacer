@@ -151,10 +151,10 @@ test('/rubato tells the state; forget erases it and stays silent', async ($, on)
 /** A window at 40 %, three hours left, every hour at 8: one agent fits. */
 const CAL = { r: 0, b0: 8, s: [0, 0, 0, 0, 0] }
 const MIN = 60_000
-async function auto($: any, on: any, kept: Record<string, unknown> = {}, first = ['a'], more: { surfaces?: string[]; isInteractive?: boolean; hang?: boolean; limits?: unknown[] } = {}) {
+async function auto($: any, on: any, kept: Record<string, unknown> = {}, first = ['a'], more: { surfaces?: string[]; isInteractive?: boolean; hang?: boolean; limits?: unknown[]; bash?: (e: any) => unknown } = {}) {
   const w = world(on, { cfg: { mode: 'auto' }, cal: CAL, ...kept })
   const seen = { ran: [] as any[], started: [] as any[], told: w.told, toasts: [] as string[], line: '', notes: [] as any[], answer: { result: { status: 'async_launched', agentId: 'q' } } as any }
-  on('tool.call', (_: any, e: any) => { seen.ran.push(e); return { result: {} } })
+  on('tool.call', (_: any, e: any) => { if (e.tool === 'Bash' && more.bash) return more.bash(e); seen.ran.push(e); return { result: {} } })
   on('classic.PostToolUse', () => ({}))
   on('agent.spawn', () => ({ model: 'm', agentId: 'z' }))
   on('session.surfaces', () => ({ value: more.surfaces ?? ['desktop'] }))
@@ -316,13 +316,10 @@ test('the settings are read, and the language with them', { options: { language:
 
 test('commands of agents are weighed every half hour, and their text is not kept', async ($, on) => {
   const kinds = ['npm test', 'make all'].map((c, i) => [kindOf(c)!, 60, 9, 0, START / MIN + i])
-  const { w, measure } = await auto(any($), on, { cfg: { mode: 'log' }, cmd: { k: kinds, log: [] } })
+  const { w, bash, measure } = await live(any($), on, { cfg: { mode: 'log' }, cmd: { k: kinds, log: [] } })
   for (let i = 0; i < 7; i++) {
-    await any($).classic.PostToolUse({
-      hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: i % 2 ? 'npm test -- secret' : 'cd /x && make all' },
-      tool_response: {}, tool_use_id: `u${i}`, agent_id: 'a', duration_ms: 240_000,
-    })
-    await w.clock.advance(5 * MIN)
+    await bash(i % 2 ? 'npm test -- secret' : 'cd /x && make all', 4, { agentId: 'a' })
+    await w.clock.advance(MIN)
     await measure()
   }
   const { log, k } = w.get('cmd')
@@ -336,14 +333,8 @@ test('commands of agents are weighed every half hour, and their text is not kept
 
 test('a background command is timed to its notification, which passes unchanged', async ($, on) => {
   const kinds = ['npm test', 'make all'].map((c, i) => [kindOf(c)!, 60, 9, 0, START / MIN + i])
-  const { w, measure } = await auto(any($), on, { cfg: { mode: 'log' }, cmd: { k: kinds, log: [] } })
-  const post = (i: number, command: string) => any($).classic.PostToolUse({
-    hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command, run_in_background: true },
-    tool_response: { backgroundTaskId: `b${i}` }, tool_use_id: `u${i}`, duration_ms: 20,
-  })
-  await post(0, 'npm test')
-  await post(1, 'make all')
-  await post(2, 'npm test')
+  const { w, bash, measure } = await live(any($), on, { cfg: { mode: 'log' }, cmd: { k: kinds, log: [] } })
+  for (const command of ['npm test', 'make all', 'npm test']) await bash(command, 0, { bg: true })
   await w.clock.advance(6 * MIN)
   const text = '<task-id>b0</task-id><status>completed</status>'
   const back = await any($).prompt.submit({ text, origin: { kind: 'task-notification' } })
@@ -470,13 +461,8 @@ test('forget stays silent when an agent starts after it', async ($, on) => {
 
 test('a background command of an agent is not followed: its end may never be told here', async ($, on) => {
   const kinds = ['npm test', 'make all'].map((c, i) => [kindOf(c)!, 60, 9, 0, START / MIN + i])
-  const { w, measure } = await auto(any($), on, { cfg: { mode: 'log' }, cmd: { k: kinds, log: [] } })
-  for (const [i, command] of ['npm test', 'make all', 'npm test'].entries()) {
-    await any($).classic.PostToolUse({
-      hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command, run_in_background: true },
-      tool_response: { backgroundTaskId: `b${i}` }, tool_use_id: `u${i}`, agent_id: 'a', duration_ms: 20,
-    })
-  }
+  const { w, bash, measure } = await live(any($), on, { cfg: { mode: 'log' }, cmd: { k: kinds, log: [] } })
+  for (const command of ['npm test', 'make all', 'npm test']) await bash(command, 0, { bg: true, agentId: 'a' })
   for (let i = 0; i < 14; i++) {
     await w.clock.advance(5 * MIN)
     await measure()
@@ -892,18 +878,19 @@ for (const [name, log, learned] of [
 ] as const) {
   test(`commands 1.7 times their usual length, ${name}`, async ($, on) => {
     const kinds = ['npm test', 'make all'].map((c, i) => [kindOf(c)!, 600, 9, 0, START / MIN + i])
-    const { w, measure } = await auto(any($), on, { cfg: { mode: 'log' }, cmd: { k: kinds, log } })
-    for (let i = 0; i < 7; i++) {
-      await any($).classic.PostToolUse({
-        hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: i % 2 ? 'npm test' : 'make all' },
-        tool_response: {}, tool_use_id: `u${i}`, agent_id: 'a', duration_ms: 1_020_000,
-      })
-      await w.clock.advance(5 * MIN)
-      await measure()
+    const { w, start, measure } = await live(any($), on, { cfg: { mode: 'log' }, cmd: { k: kinds, log } })
+    const ends = new Map<number, () => unknown>()
+    for (let minute = 0; minute < 50; minute++) {
+      if (minute % 5 === 0) ends.set(minute + 17, await start((minute / 5) % 2 ? 'npm test' : 'make all', { agentId: 'a' }))
+      await ends.get(minute)?.()
+      await w.clock.advance(MIN)
+      if (minute % 5 === 4) await measure()
     }
     const { k, log: marks } = w.get('cmd')
     expect(marks.at(-1)[1] >= 1.5).toBe(true)
     expect(k.some((x: number[]) => x[1] !== 600)).toBe(learned)
+    // Those still running end with the test.
+    for (const [minute, end] of ends) if (minute >= 50) await end()
   })
 }
 
@@ -1311,19 +1298,22 @@ for (const [name, kept, told] of [
 /** As Claude Code really tells of commands: `classic.PostToolUse` never reaches a person's plugin, the built-in
  * guard sends the event past it. Only the call itself and the later notification arrive. */
 async function live($: any, on: any, kept: Record<string, unknown> = {}) {
-  let back: ((x: unknown) => void) | undefined
+  const open: ((x: unknown) => void)[] = []
   let nth = 0
-  on('tool.call', (_: any, e: any) => new Promise(done => {
-    back = () => done({ result: e.run_in_background ? { backgroundTaskId: `b${nth++}` } : {} })
-  }))
-  const x = await auto($, on, { cfg: { mode: 'manual' }, cal: { r: 0, b0: 2, s: [0, 0, 0, 0, 0] }, ...kept }, [])
-  /** A command that runs for `takes` minutes; in the background it returns at once. */
-  const bash = async (command: string, takes = 0, more: { bg?: boolean; agentId?: string } = {}) => {
+  const answer = (e: any) => new Promise(done => open.push(() => done({ result: e.run_in_background ? { backgroundTaskId: `b${nth++}` } : {} })))
+  const x = await auto($, on, { cfg: { mode: 'manual' }, cal: { r: 0, b0: 2, s: [0, 0, 0, 0, 0] }, ...kept }, [], { bash: answer })
+  /** Begins a command; what it returns ends it. */
+  const start = async (command: string, more: { bg?: boolean; agentId?: string } = {}) => {
     const call = $.tool.call({ tool: 'Bash', command, ...(more.bg ? { run_in_background: true } : {}), ...(more.agentId ? { agentId: more.agentId } : {}) })
     await x.w.clock.settle()
+    const end = open.pop()!
+    return () => (end(0), call)
+  }
+  /** A command that runs for `takes` minutes; in the background it returns at once. */
+  const bash = async (command: string, takes = 0, more: { bg?: boolean; agentId?: string } = {}) => {
+    const end = await start(command, more)
     if (!more.bg) await x.w.clock.advance(takes * MIN)
-    back!(0)
-    return call
+    return end()
   }
   const pass = async (minutes: number) => {
     for (let t = 0; t < minutes; t += 5) {
@@ -1333,16 +1323,18 @@ async function live($: any, on: any, kept: Record<string, unknown> = {}) {
   }
   const note = (id: string, status = 'completed') =>
     $.prompt.submit({ text: `<task-id>${id}</task-id><status>${status}</status>`, origin: { kind: 'task-notification' } })
-  return { ...x, bash, pass, note }
+  return { ...x, start, bash, pass, note }
 }
 const WAITS = 'waiting for tests; more agents won’t help'
 
 test('tests in the background while the conversation waits: said, and no agent is asked for', async ($, on) => {
   const { w, seen, bash, pass, note, say } = await live(any($), on)
   await bash('setsid nohup bash /x/private-tests.sh --all > log 2>&1 &', 0, { bg: true })
+  await pass(5)
+  const toasts = seen.toasts.length
   await pass(20)
   expect(seen.line).toContain(WAITS)
-  expect(seen.toasts.some(x => x.includes('more, if'))).toBe(false)
+  expect(seen.toasts.slice(toasts).some(x => x.includes('more, if'))).toBe(false)
   expect(await say('')).toContain(WAITS)
   const text = '<task-id>b0</task-id><status>completed</status>'
   expect((await note('b0')).text).toBe(text)

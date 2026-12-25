@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { KINDS, against, ended, isLoad, kindOf, note, strained, stuck, sum, teach } from './load'
+import { KINDS, against, ended, isLoad, isTest, kindOf, note, strained, stuck, sum, teach, waits } from './load'
 import type { Kind, Mark, Ran } from './load'
 
 const T = 30_000_000
@@ -43,23 +43,65 @@ describe('teach', () => {
 })
 
 describe('sum', () => {
-  const ran = (t: number, s: number, kind: number, x: number, agent = true): Ran => ({ t: T + t, s, kind, x, agent })
-  test('takes the middle of the last five and the share agents stood', () => {
-    const all = [ran(-40, 900, 1, 9), ran(-20, 600, 1, 1), ran(-10, 600, 2, 3), ran(-5, 300, 1, 2), ran(0, 300, 2, 4, false)]
-    // 10 + 10 + 5 minutes of one agent's thirty.
-    expect(sum(all, T, 0.5)).toEqual({ slow: 3, stand: 0.83, of: 4 })
-    expect(strained(sum(all, T, 0.5))).toBe(true)
-    expect(strained(sum(all, T, 2))).toBe(false)
+  const ran = (t: number, s: number, kind: number, x: number): Ran => ({ t: T + t, s, kind, x, test: false })
+  test('takes the middle of the last five and the share of time in commands, what overlaps once', () => {
+    const all = [ran(-40, 900, 1, 9), ran(-20, 600, 1, 1), ran(-22, 300, 2, 3), ran(-5, 300, 1, 2), ran(0, 300, 2, 4)]
+    // 10 + 5 + 5 + 5 minutes of thirty: one of them lies within the first.
+    expect(sum(all, T)).toEqual({ slow: 3, stand: 0.67, of: 4 })
+    expect(strained(sum(all, T))).toBe(true)
   })
   test('counts only the part of a long command that lies within the half hour', () => {
     const all = [ran(-29, 3600, 1, 2), ran(-1, 6, 2, 2), ran(0, 6, 1, 2)]
-    expect(sum(all, T, 0.5)!.stand).toBe(0.04)
+    expect(sum(all, T)!.stand).toBe(0.04)
   })
-  test('is silent on one kind and on two commands; without agents nobody stands', () => {
-    expect(sum([ran(-3, 60, 1, 3), ran(-2, 60, 1, 3), ran(-1, 60, 1, 3)], T, 1)).toBe(undefined)
-    expect(sum([ran(-3, 60, 1, 3), ran(-2, 60, 2, 3)], T, 1)).toBe(undefined)
-    expect(sum([ran(-3, 60, 1, 3), ran(-2, 60, 2, 3), ran(-1, 60, 1, 3)], T, 0)).toEqual({ slow: 3, stand: 0, of: 3 })
+  test('is silent on one kind and on two commands', () => {
+    expect(sum([ran(-3, 60, 1, 3), ran(-2, 60, 1, 3), ran(-1, 60, 1, 3)], T)).toBe(undefined)
+    expect(sum([ran(-3, 60, 1, 3), ran(-2, 60, 2, 3)], T)).toBe(undefined)
   })
+})
+
+describe('waits', () => {
+  const done = (ago: number, min: number, test = false): Ran => ({ t: T - ago, s: min * 60, kind: 1, x: 0, test })
+  const away = (ago: number, more: object = {}) => [{ t: T - ago, kind: 7, test: false, bg: false, main: true, ...more }]
+  test('a command that has run a few minutes is waited for', () => {
+    expect(waits([], away(3), [], T, false)).toBe('long')
+    expect(waits([], away(2), [], T, false)).toBe(null)
+    expect(waits([], away(3, { test: true }), [], T, false)).toBe('tests')
+  })
+  test('or half of the last half hour went in long ones, the last of them just now', () => {
+    expect(waits([done(0, 15)], [], [], T, false)).toBe('long')
+    expect(waits([done(0, 14)], [], [], T, false)).toBe(null)
+    expect(waits([done(6, 20)], [], [], T, false)).toBe(null)
+    expect(waits(Array.from({ length: 40 }, (_, i) => done(i / 2, 0.9)), [], [], T, false)).toBe(null)
+  })
+  test('tests when they are half of the waiting or more', () => {
+    expect(waits([done(0, 10, true), done(10, 10)], [], [], T, false)).toBe('tests')
+    expect(waits([done(0, 9, true), done(9, 11)], [], [], T, false)).toBe('long')
+  })
+  test('in the background only tests and kinds that have ended before: a server never ends', () => {
+    expect(waits([], away(20, { bg: true }), [], T, false)).toBe(null)
+    expect(waits([], away(20, { bg: true, test: true }), [], T, false)).toBe('tests')
+    expect(waits([], away(20, { bg: true }), [[7, 60, 1, 0, T]], T, false)).toBe('long')
+  })
+  test('a command of the conversation that stands on an approval is not waited for', () => {
+    expect(waits([], away(9), [], T, true)).toBe(null)
+    expect(waits([], away(9, { main: false }), [], T, true)).toBe('long')
+    expect(waits([], away(9, { bg: true, test: true }), [], T, true)).toBe('tests')
+  })
+})
+
+test('a command is a test by its program, script or subcommand, not by its arguments', () => {
+  for (const x of ['npm test', 'cd a && npm run test:unit -- x', 'python3 -m pytest -q', 'dotnet test App.sln', 'bash tools/remote-test.sh wt', 'setsid nohup bash a/run_tests.sh > log 2>&1 &', 'timeout 600 claude plugin test .', 'python3 -I tools/affected-tests.py x', 'make && make test']) {
+    expect([x, isTest(x)]).toEqual([x, true])
+  }
+  for (const x of ['grep -n test a.ts', 'cat test.log', 'test -f a', 'npm install', 'ls tests/', 'git commit -m "add test"', 'bash latest.sh']) {
+    expect([x, isTest(x)]).toEqual([x, false])
+  }
+})
+
+test('scripts of one shell are kinds of their own', () => {
+  expect(kindOf('bash a/build.sh x') === kindOf('bash b/remote-test.sh x')).toBe(false)
+  expect(kindOf('bash a/build.sh x')).toBe(kindOf('setsid nohup bash d/build.sh > log &'))
 })
 
 test('one mark for a half hour, whoever adds to it', () => {
@@ -72,7 +114,7 @@ test('one mark for a half hour, whoever adds to it', () => {
 
 test('a command away for twice its usual time counts before it ends', () => {
   const kinds: Kind[] = [[1, 600, 9, 0, T], [2, 600, 9, 0, T]]
-  const away = [{ t: T - 25, kind: 1, agent: true }, { t: T - 15, kind: 2, agent: true }, { t: T - 90, kind: 3, agent: true }]
+  const away = [25, 15, 90].map((ago, i) => ({ t: T - ago, kind: i + 1, test: false, bg: false, main: false }))
   expect(stuck(away, kinds, T).map(x => [x.kind, x.x])).toEqual([[1, 2.5]])
 })
 

@@ -72,7 +72,7 @@ export type Row = [
 /** week number, windows, sum of used, sum of idle minutes */
 export type Week = [number, number, number, number]
 export type Hist = { rows: Row[]; weeks: Week[]; resets: [number, number][] }
-export type Beat = { t: number; m: number; n: number; by?: [number, number, number][] }
+export type Beat = { t: number; m: number; n: number; by?: [number, number, number][]; wait?: number }
 
 export const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
 export const nums = (x: unknown, size: number): boolean => Array.isArray(x) && x.length === size && x.every(num)
