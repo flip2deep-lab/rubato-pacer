@@ -97,7 +97,19 @@ describe('the goal of a window', () => {
   })
   test('the week is used up', () => expect(of(past(150), 98, 2)).toBe(0))
   test('no weekly limit', () => expect(goal(past(96), null, T, 92, 98)).toBe(92))
-  test('less than a week of history lowers nothing by demand', () => expect(of([row(day, 92, 80)], 49, 3.5)).toBe(92))
+  test('with less than a week of history, the days not seen count as an even share of the week', () => {
+    // 80 points in 1.2 days, then 14 a day for the other 5.8: 161 for seven days, 92 * 49 / (161 * 0.5)
+    expect(of([row(day, 92, 80)], 49, 3.5)).toBe(56)
+    // Spent no faster than the week allows: nothing is lowered.
+    expect(of([row(day, 92, 10)], 10, 6)).toBe(92)
+  })
+  test('a first day that spent 41 % of the week lowers the next window', () => {
+    // The five windows as recorded: reset minute, used, week points, mode.
+    const rows: Row[] = [[29968380, 40, 1, 0], [29968680, 84, 11, 0], [29968980, 60, 8, 0], [29969280, 52, 7, 1], [29969580, 50, 7, 1]].map(
+      ([r, used, spent, mode]) => [r!, used!, 40, spent!, mode!, 0, 5, 20, 5, 1, 0, 92, 0, 0, 0, 0, 0, 0, 0, 300, 2, 0])
+    // 34 points in 1.04 days and 6.1 days to the reset: 92 * 58 / (117.4 * 6.125 / 7)
+    expect(near(goal(rows, { r: 29978400, p: 40 }, 29969580, 92, 98), 1)).toBe(51.9)
+  })
   test('a window held to a low goal is counted as what it would have asked', () => {
     const rows = [row(WEEK + 10, 92, 0), row(day, 46, 50, 46)]
     // 50 points at a goal of 46 are 100 at 92: 92 * 49 / (100 * 0.5) = 90.2

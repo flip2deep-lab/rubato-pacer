@@ -1,6 +1,6 @@
 // The arithmetic: how much an hour costs, how many agents fit, what a window may take. No `$` here.
 // Percent of the five-hour limit, hours; `b` is an hour of a working conversation, `c` an hour of an agent.
-import { EARLY, WEEK } from './shape'
+import { EARLY, WEEK, WINDOW } from './shape'
 import type { Cal, Reading, Row, Sums, Win } from './shape'
 
 export const ZERO: Sums = [0, 0, 0, 0, 0]
@@ -95,12 +95,15 @@ export function goal(all: readonly Row[], week: Reading | null, now: number, tar
   const rows = since(all)
   const days = (week.r - now) / 1440
   let aim = target
-  if (rows.length > 0 && rows[0]![0] <= now - WEEK) {
+  if (rows.length > 0) {
     // What seven days would have asked for with every window free to reach the target.
     const asked = rows
       .filter(x => x[0] > now - WEEK)
       .reduce((sum, x) => sum + x[3] * (x[4] > 0 && x[1] >= 0.9 * x[11] ? Math.max(1, target / Math.max(x[11], 10)) : 1), 0)
-    if (asked > 0) aim = Math.min(aim, used + (Math.max(0, target - used) * (stop - week.p)) / ((asked * days) / 7))
+    // Days the record does not reach back to count as an even share of the week: a heavy first day is heeded.
+    const seen = Math.min(WEEK, now - rows[0]![0] + WINDOW) / WEEK
+    const d7 = asked + stop * (1 - seen)
+    if (d7 > 0) aim = Math.min(aim, used + (Math.max(0, target - used) * (stop - week.p)) / ((d7 * days) / 7))
   }
   const five = rows.reduce((sum, x) => sum + x[1] - x[14], 0)
   const k = each ?? (five >= 50 ? rows.reduce((sum, x) => sum + x[3], 0) / five : WEEKLY)
