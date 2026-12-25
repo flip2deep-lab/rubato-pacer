@@ -1419,7 +1419,7 @@ test('in log nothing is advised, so nothing is written for a script', async ($, 
 })
 
 test('a server left running is never waited for, whatever was built with the same program before', async ($, on) => {
-  const { seen, bash, pass, w } = await live(any($), on, {}, [])
+  const { seen, bash, start, pass, w } = await live(any($), on, {}, [])
   await bash('npm run build', 1)
   await bash('docker compose build', 1)
   await bash('npm run dev', 0, { bg: true })
@@ -1427,11 +1427,14 @@ test('a server left running is never waited for, whatever was built with the sam
   await bash('npm run watch', 0, { bg: true })
   await bash('python3 -m http.server', 0, { bg: true })
   await bash('npx vite', 0, { bg: true })
+  // Nor in the foreground, however long it stays there.
+  const front = await start('npm start')
   await pass(10)
   expect(seen.line).not.toContain('waiting for')
   await pass(120)
   expect(seen.line).not.toContain('waiting for')
   expect(w.get('say').line).not.toContain('waiting for')
+  await front()
 })
 
 test('one agent of four that runs tests does not hold the work; four of four do', async ($, on) => {
