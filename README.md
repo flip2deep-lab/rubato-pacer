@@ -13,16 +13,21 @@ After installation it only records. It advises or holds agents only after you ch
 - **A short status line:** `39% → 45% at reset · 7 agents`.
 - **A script can read the advice** from the store file, at no cost to the model.
 
-Also a `/rubato report`, a `≈` on every number Rubato counted itself, and plans without a five-hour limit are told so. Live use of it has only just begun, see [how far it is proven](#how-far-it-is-proven). The full list is in the [changelog](CHANGELOG.md).
+Also a `/rubato report`, a `≈` on every number Rubato counted itself, and plans without a five-hour limit are told so. Live use of it is still short, see [how far it is proven](#how-far-it-is-proven). The full list is in the [changelog](CHANGELOG.md).
 
 ## Why
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/windows-dark.svg">
-  <img alt="Six five-hour windows in a row ended with 40, 84, 60, 52, 50 and 62 percent of the limit used, against a goal of 92; none ran out" src="docs/windows-light.svg" width="760">
+  <img alt="Ten five-hour windows in a row, percent of the limit used at the reset: 40, 84, 60, 52, 50, 62, 68 against a goal of 92, then 76, 55, 52 against goals lowered by the weekly limit to 43, 31 and 23; none ran out" src="docs/windows-light.svg" width="760">
 </picture>
 
-These are real windows of one person's account, taken from what Rubato 0.1 recorded in `log` mode. They show the problem, not a benefit of Rubato: it held back no agent in them. The reasons work stood still are not in that record. A comparison with and without Rubato comes later, see the [roadmap](ROADMAP.md).
+These are real windows of one person’s account, as Rubato recorded them: 1–6 with 0.1, 7 partly with 0.1.3 and partly with 0.2.0 (the update came inside it), 8–10 with 0.2.0. Windows 1 and 2 were in `log`, 3 changed mode inside, 4–10 were in `manual`. No agent was queued in any of them.
+
+- **Windows 1–7 show the problem Rubato is for:** limit left unused. They do not show a benefit of Rubato.
+- **Windows 8–10 show no benefit either.** The weekly limit had lowered their goal to 43%, 31% and 23%. `manual` only advises, the person knowingly did not follow the advice to run fewer agents for the week’s sake, and they ended 24 to 33 points above the goal.
+
+The modes and versions here are not a comparison. A comparison with and without Rubato comes later, see the [roadmap](ROADMAP.md).
 
 ## What `/rubato` shows
 
@@ -133,9 +138,10 @@ Where Claude Code reports a weekly limit and never a five-hour one, `/rubato` sa
 |---|---|
 | Tried live, with a small probe plugin before Rubato was written | the limits reach a plugin; a refused `Agent` call is not repeated by Claude; the queued call starts later and its report comes back to the same conversation; the end of a background command is seen |
 | Tried live with Rubato 0.1 | recording in `log` and advice in `manual`, a little over a day, desktop app on Linux. Claude Code 2.1.330 installed the plugin but did not run `/rubato` |
-| Seen live with Rubato 0.2.0, in `manual`, for less than an hour (desktop app, Linux) | the update from 0.1.3 kept the mode and the record; the short status line, the forecast and the advice for a script were written with six agents at work |
+| Seen live with Rubato 0.2.0, in `manual` (desktop app, Linux) | the update from 0.1.3 kept the mode and the record; the short status line, the forecast and the advice for a script were written with six agents at work; three whole windows were recorded after the one the update came in |
+| Prices checked on those three windows | Rubato’s prices an hour before the reset, applied to the hours then worked, missed the percent at the reset by 3.4, 3.6 and 0.7 points. The forecast on screen has to guess those hours too, so this does not show how far it is off |
 | Tests only (Claude Code 2.1.355, on a test bench, Linux) | the rest of what is new in 0.2.0, `auto`, the queue, plans without a five-hour limit |
-| Not verified | 0.2.0 over whole windows; whether its forecasts hold; `auto` in live use; that the pacing is of use; Windows and macOS; the chart panel on screen; what a plan without a five-hour limit really reports |
+| Not verified | whether the forecasts it shows hold; 0.2.0 over whole windows in `log` or `auto`; `auto` in live use; that the pacing or its advice is of use; Windows and macOS; the chart panel on screen; what a plan without a five-hour limit really reports |
 
 ## Tell us
 

@@ -1,47 +1,78 @@
-<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 760 360' width='760' height='360' role='img' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif'><title>All six windows ended 8 to 52 points short of the 92% goal. Used: 40%, 84%, 60%, 52%, 50%, 62%. Minutes idle at 100%: 0, 0, 0, 0, 0, 0</title><rect width='760' height='360' fill='#ffffff'/>
-<text x='20' y='30' fill='#191919' font-size='17' font-weight='600' text-anchor='start'>All six windows ended 8 to 52 points short of the 92% goal</text>
-<text x='20' y='52' fill='#666666' font-size='13' font-weight='400' text-anchor='start'>Percent of the five-hour limit used at the reset. Six windows in a row, recorded in log mode: nothing was held back.</text>
-<text x='590' y='90' fill='#666666' font-size='12' font-weight='400' text-anchor='end'>used</text>
-<text x='660' y='90' fill='#666666' font-size='12' font-weight='400' text-anchor='end'>short</text>
-<text x='740' y='90' fill='#666666' font-size='12' font-weight='400' text-anchor='end'>idle at 100%</text>
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 760 530' width='760' height='530' role='img' font-family='-apple-system,Segoe UI,Helvetica,Arial,sans-serif'><title>Seven windows ended 8 to 52 points under a 92% goal, three above a lowered one. Used: 40%, 84%, 60%, 52%, 50%, 62%, 68%, 76%, 55%, 52%. Goal: 92%, 92%, 92%, 92%, 92%, 92%, 92%, 43%, 31%, 23%. Rubato: 0.1 log, 0.1 log, 0.1 mixed, 0.1 manual, 0.1 manual, 0.1 manual, 0.1→0.2 manual, 0.2 manual, 0.2 manual, 0.2 manual. No window ran out</title><rect width='760' height='530' fill='#ffffff'/>
+<text x='20' y='30' fill='#191919' font-size='17' font-weight='600' text-anchor='start'>Seven windows ended 8 to 52 points under a 92% goal, three above a lowered one</text>
+<text x='20' y='52' fill='#666666' font-size='13' font-weight='400' text-anchor='start'>Percent of the five-hour limit used at the reset, ten windows in a row. None ran out; nothing was held back.</text>
+<text x='582' y='90' fill='#666666' font-size='12' font-weight='400' text-anchor='end'>used</text>
+<text x='632' y='90' fill='#666666' font-size='12' font-weight='400' text-anchor='end'>vs goal</text>
+<text x='740' y='90' fill='#666666' font-size='12' font-weight='400' text-anchor='end'>Rubato</text>
 <text x='20' y='115' fill='#191919' font-size='13' font-weight='400' text-anchor='start'>Window 1</text>
 <rect x='90' y='100' width='440' height='20' rx='4' fill='#dfe5ec'/>
 <path d='M90 100h172.0a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-172.0z' fill='#257de0'/>
-<text x='590' y='115' fill='#191919' font-size='13' font-weight='600' text-anchor='end'>40%</text>
-<text x='660' y='115' fill='#191919' font-size='13' font-weight='400' text-anchor='end'>52</text>
-<text x='740' y='115' fill='#191919' font-size='13' font-weight='400' text-anchor='end'>0 min</text>
+<text x='582' y='115' fill='#191919' font-size='13' font-weight='600' text-anchor='end'>40%</text>
+<text x='632' y='115' fill='#191919' font-size='13' font-weight='400' text-anchor='end'>−52</text>
+<text x='740' y='115' fill='#666666' font-size='12' font-weight='400' text-anchor='end'>0.1 log</text>
 <text x='20' y='149' fill='#191919' font-size='13' font-weight='400' text-anchor='start'>Window 2</text>
 <rect x='90' y='134' width='440' height='20' rx='4' fill='#dfe5ec'/>
 <path d='M90 134h365.6a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-365.6z' fill='#257de0'/>
-<text x='590' y='149' fill='#191919' font-size='13' font-weight='600' text-anchor='end'>84%</text>
-<text x='660' y='149' fill='#191919' font-size='13' font-weight='400' text-anchor='end'>8</text>
-<text x='740' y='149' fill='#191919' font-size='13' font-weight='400' text-anchor='end'>0 min</text>
+<text x='582' y='149' fill='#191919' font-size='13' font-weight='600' text-anchor='end'>84%</text>
+<text x='632' y='149' fill='#191919' font-size='13' font-weight='400' text-anchor='end'>−8</text>
+<text x='740' y='149' fill='#666666' font-size='12' font-weight='400' text-anchor='end'>0.1 log</text>
 <text x='20' y='183' fill='#191919' font-size='13' font-weight='400' text-anchor='start'>Window 3</text>
 <rect x='90' y='168' width='440' height='20' rx='4' fill='#dfe5ec'/>
 <path d='M90 168h260.0a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-260.0z' fill='#257de0'/>
-<text x='590' y='183' fill='#191919' font-size='13' font-weight='600' text-anchor='end'>60%</text>
-<text x='660' y='183' fill='#191919' font-size='13' font-weight='400' text-anchor='end'>32</text>
-<text x='740' y='183' fill='#191919' font-size='13' font-weight='400' text-anchor='end'>0 min</text>
+<text x='582' y='183' fill='#191919' font-size='13' font-weight='600' text-anchor='end'>60%</text>
+<text x='632' y='183' fill='#191919' font-size='13' font-weight='400' text-anchor='end'>−32</text>
+<text x='740' y='183' fill='#666666' font-size='12' font-weight='400' text-anchor='end'>0.1 mixed</text>
 <text x='20' y='217' fill='#191919' font-size='13' font-weight='400' text-anchor='start'>Window 4</text>
 <rect x='90' y='202' width='440' height='20' rx='4' fill='#dfe5ec'/>
 <path d='M90 202h224.8a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-224.8z' fill='#257de0'/>
-<text x='590' y='217' fill='#191919' font-size='13' font-weight='600' text-anchor='end'>52%</text>
-<text x='660' y='217' fill='#191919' font-size='13' font-weight='400' text-anchor='end'>40</text>
-<text x='740' y='217' fill='#191919' font-size='13' font-weight='400' text-anchor='end'>0 min</text>
+<text x='582' y='217' fill='#191919' font-size='13' font-weight='600' text-anchor='end'>52%</text>
+<text x='632' y='217' fill='#191919' font-size='13' font-weight='400' text-anchor='end'>−40</text>
+<text x='740' y='217' fill='#666666' font-size='12' font-weight='400' text-anchor='end'>0.1 manual</text>
 <text x='20' y='251' fill='#191919' font-size='13' font-weight='400' text-anchor='start'>Window 5</text>
 <rect x='90' y='236' width='440' height='20' rx='4' fill='#dfe5ec'/>
 <path d='M90 236h216.0a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-216.0z' fill='#257de0'/>
-<text x='590' y='251' fill='#191919' font-size='13' font-weight='600' text-anchor='end'>50%</text>
-<text x='660' y='251' fill='#191919' font-size='13' font-weight='400' text-anchor='end'>42</text>
-<text x='740' y='251' fill='#191919' font-size='13' font-weight='400' text-anchor='end'>0 min</text>
+<text x='582' y='251' fill='#191919' font-size='13' font-weight='600' text-anchor='end'>50%</text>
+<text x='632' y='251' fill='#191919' font-size='13' font-weight='400' text-anchor='end'>−42</text>
+<text x='740' y='251' fill='#666666' font-size='12' font-weight='400' text-anchor='end'>0.1 manual</text>
 <text x='20' y='285' fill='#191919' font-size='13' font-weight='400' text-anchor='start'>Window 6</text>
 <rect x='90' y='270' width='440' height='20' rx='4' fill='#dfe5ec'/>
 <path d='M90 270h268.8a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-268.8z' fill='#257de0'/>
-<text x='590' y='285' fill='#191919' font-size='13' font-weight='600' text-anchor='end'>62%</text>
-<text x='660' y='285' fill='#191919' font-size='13' font-weight='400' text-anchor='end'>30</text>
-<text x='740' y='285' fill='#191919' font-size='13' font-weight='400' text-anchor='end'>0 min</text>
-<line x1='494.8' x2='494.8' y1='94' y2='296' stroke='#666666' stroke-width='1.5' stroke-dasharray='5 4'/>
+<text x='582' y='285' fill='#191919' font-size='13' font-weight='600' text-anchor='end'>62%</text>
+<text x='632' y='285' fill='#191919' font-size='13' font-weight='400' text-anchor='end'>−30</text>
+<text x='740' y='285' fill='#666666' font-size='12' font-weight='400' text-anchor='end'>0.1 manual</text>
+<text x='20' y='319' fill='#191919' font-size='13' font-weight='400' text-anchor='start'>Window 7</text>
+<rect x='90' y='304' width='440' height='20' rx='4' fill='#dfe5ec'/>
+<path d='M90 304h295.2a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-295.2z' fill='#257de0'/>
+<text x='582' y='319' fill='#191919' font-size='13' font-weight='600' text-anchor='end'>68%</text>
+<text x='632' y='319' fill='#191919' font-size='13' font-weight='400' text-anchor='end'>−24</text>
+<text x='740' y='319' fill='#666666' font-size='12' font-weight='400' text-anchor='end'>0.1→0.2 manual</text>
+<text x='20' y='353' fill='#191919' font-size='13' font-weight='400' text-anchor='start'>Window 8</text>
+<rect x='90' y='338' width='440' height='20' rx='4' fill='#dfe5ec'/>
+<path d='M90 338h330.4a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-330.4z' fill='#257de0'/>
+<text x='582' y='353' fill='#191919' font-size='13' font-weight='600' text-anchor='end'>76%</text>
+<text x='632' y='353' fill='#191919' font-size='13' font-weight='400' text-anchor='end'>+33</text>
+<text x='740' y='353' fill='#666666' font-size='12' font-weight='400' text-anchor='end'>0.2 manual</text>
+<text x='20' y='387' fill='#191919' font-size='13' font-weight='400' text-anchor='start'>Window 9</text>
+<rect x='90' y='372' width='440' height='20' rx='4' fill='#dfe5ec'/>
+<path d='M90 372h238.0a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-238.0z' fill='#257de0'/>
+<text x='582' y='387' fill='#191919' font-size='13' font-weight='600' text-anchor='end'>55%</text>
+<text x='632' y='387' fill='#191919' font-size='13' font-weight='400' text-anchor='end'>+24</text>
+<text x='740' y='387' fill='#666666' font-size='12' font-weight='400' text-anchor='end'>0.2 manual</text>
+<text x='20' y='421' fill='#191919' font-size='13' font-weight='400' text-anchor='start'>Window 10</text>
+<rect x='90' y='406' width='440' height='20' rx='4' fill='#dfe5ec'/>
+<path d='M90 406h224.8a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4h-224.8z' fill='#257de0'/>
+<text x='582' y='421' fill='#191919' font-size='13' font-weight='600' text-anchor='end'>52%</text>
+<text x='632' y='421' fill='#191919' font-size='13' font-weight='400' text-anchor='end'>+29</text>
+<text x='740' y='421' fill='#666666' font-size='12' font-weight='400' text-anchor='end'>0.2 manual</text>
+<line x1='494.8' x2='494.8' y1='94' y2='330' stroke='#191919' stroke-width='1.5' stroke-dasharray='5 4'/>
+<line x1='280.6' x2='280.6' y1='333' y2='363' stroke='#191919' stroke-width='1.5' stroke-dasharray='5 4'/>
+<line x1='225.4' x2='225.4' y1='367' y2='397' stroke='#191919' stroke-width='1.5' stroke-dasharray='5 4'/>
+<line x1='191.3' x2='191.3' y1='401' y2='431' stroke='#191919' stroke-width='1.5' stroke-dasharray='5 4'/>
 <text x='494.8' y='90' fill='#666666' font-size='12' font-weight='400' text-anchor='middle'>goal 92%</text>
-<text x='20' y='322' fill='#666666' font-size='12' font-weight='400' text-anchor='start'>Dashed line: the goal, 92%. Each percent is the last reading, 1 to 8 min before the reset. Rubato saw only the last 39 min of window 1.</text>
-<text x='20' y='342' fill='#666666' font-size='12' font-weight='400' text-anchor='start'>Why work stood still was not recorded by the version that recorded these windows.</text>
+<text x='286.6' y='353' fill='#ffffff' font-size='12' font-weight='400' text-anchor='start'>goal 43%</text>
+<text x='231.4' y='387' fill='#ffffff' font-size='12' font-weight='400' text-anchor='start'>goal 31%</text>
+<text x='197.3' y='421' fill='#ffffff' font-size='12' font-weight='400' text-anchor='start'>goal 23%</text>
+<text x='20' y='462' fill='#666666' font-size='12' font-weight='400' text-anchor='start'>Dashed: the goal of each window. In windows 8–10 the weekly limit had lowered it.</text>
+<text x='20' y='482' fill='#666666' font-size='12' font-weight='400' text-anchor='start'>In manual Rubato only advises. The advice to run fewer agents was knowingly not followed, so 8–10 ended above the goal.</text>
+<text x='20' y='502' fill='#666666' font-size='12' font-weight='400' text-anchor='start'>Each percent is the last reading, 1 to 8 min before the reset. Rubato saw only the last 39 min of window 1.</text>
 </svg>

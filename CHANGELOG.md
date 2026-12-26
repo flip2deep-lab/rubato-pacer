@@ -14,7 +14,7 @@
 - A shorter status line: `39% → 45% at reset · 7 agents`.
 - The last forecast and advice are in the store file under `say`, for a script to read; it goes stale after 15 minutes.
 - With less than a week of history, a heavy start of the week lowers the goal.
-- A new chart on the front page, drawn from six windows 0.1 recorded.
+- A new chart on the front page, drawn from six windows 0.1 recorded (since redrawn with ten windows).
 - Checked by tests on Linux only; not yet tried live, and not tried on Windows or macOS. That the pacing is of use is not proven.
 
 ## 0.1.3 (2026-12-24)
