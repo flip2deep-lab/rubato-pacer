@@ -73,6 +73,6 @@
 <text x='231.4' y='387' fill='#ffffff' font-size='12' font-weight='400' text-anchor='start'>goal 31%</text>
 <text x='197.3' y='421' fill='#ffffff' font-size='12' font-weight='400' text-anchor='start'>goal 23%</text>
 <text x='20' y='462' fill='#666666' font-size='12' font-weight='400' text-anchor='start'>Dashed: the goal of each window. In windows 8–10 the weekly limit had lowered it.</text>
-<text x='20' y='482' fill='#666666' font-size='12' font-weight='400' text-anchor='start'>In manual Rubato only advises. The advice to run fewer agents was knowingly not followed, so 8–10 ended above the goal.</text>
+<text x='20' y='482' fill='#666666' font-size='12' font-weight='400' text-anchor='start'>In manual Rubato only advises. The person knowingly went by the five-hour limit alone, not by advice to spare the week.</text>
 <text x='20' y='502' fill='#666666' font-size='12' font-weight='400' text-anchor='start'>Each percent is the last reading, 1 to 8 min before the reset. Rubato saw only the last 39 min of window 1.</text>
 </svg>

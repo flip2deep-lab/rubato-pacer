@@ -24,8 +24,8 @@ Also a `/rubato report`, a `≈` on every number Rubato counted itself, and plan
 
 These are real windows of one person’s account, as Rubato recorded them: 1–6 with 0.1, 7 partly with 0.1.3 and partly with 0.2.0 (the update came inside it), 8–10 with 0.2.0. Windows 1 and 2 were in `log`, 3 changed mode inside, 4–10 were in `manual`. No agent was queued in any of them.
 
-- **Windows 1–7 show the problem Rubato is for:** limit left unused. They do not show a benefit of Rubato.
-- **Windows 8–10 show no benefit either.** The weekly limit had lowered their goal to 43%, 31% and 23%. `manual` only advises, the person knowingly did not follow the advice to run fewer agents for the week’s sake, and they ended 24 to 33 points above the goal.
+- **Windows 1–7 show the problem Rubato is for:** limit left unused. Why it stayed unused is mostly not recorded. They do not show a benefit of Rubato.
+- **Windows 8–10 show no benefit either.** The weekly limit had lowered their goal to 43%, 31% and 23%. `manual` only advises. The person knowingly chose to go by the five-hour limit alone for the time being instead of running fewer agents for the week’s sake, and these windows ended 24 to 33 points above the goal.
 
 The modes and versions here are not a comparison. A comparison with and without Rubato comes later, see the [roadmap](ROADMAP.md).
 
