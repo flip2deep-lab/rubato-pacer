@@ -1,16 +1,17 @@
 // The journal: plain data in, plain data out, no `$`.
 import {
-  EARLY, HEARTBEAT, KEEP, MAX_WEEKS, MODES, QUIET, SILENT, STALE, STRETCH, TARGET, WEEK, WINDOW, num, r2,
+  EARLY, FELL, HEARTBEAT, KEEP, MAX_WEEKS, MODES, QUIET, SILENT, STALE, STRETCH, TARGET, WEEK, WINDOW, num, r2,
 } from './shape'
 import type { Cal, Limit, Mode, Hist, Reading, Row, Week, Win } from './shape'
 import { ZERO, add, pace, priceOf } from './pace'
 import { counted, more, seen as about } from './about'
-import type { Mark } from './load'
 
 /** Two readings of one reset may differ by a little; further apart they are two windows. */
-const SAME = 10
+export const SAME = 10
 /** A fresh reading this far below the highest one is a new allowance, not a late answer. */
 const DROP = 5
+/** Minutes before the reset past which the last reading says too little of the end. */
+const OLD = 15
 
 export function reading(limits: readonly Limit[], kind: string, now: number): Reading | null {
   const one = limits.find(x => x.kind === kind)
@@ -48,12 +49,15 @@ export type Crew = {
   stamp?: number[]
   plan?: { hash: number; open: number; changed: boolean }
   wait?: 'long' | 'tests' | null
+  q?: number // agents waiting
 }
 
 /** The next state of the window, and the window to close, if one ended. */
-export function step(old: Win | undefined, now: number, crew: Crew, seen: Seen, cal?: Cal): { win?: Win; ended?: { win: Win; early: boolean } } {
+/** `same`: closed early by a percent that fell inside its window, so the account and its prices are the same. */
+export type Ended = { win: Win; early: boolean; same?: boolean }
+export function step(old: Win | undefined, now: number, crew: Crew, seen: Seen, cal?: Cal): { win?: Win; ended?: Ended } {
   const { five, week, fresh, moved = fresh } = seen
-  let ended: { win: Win; early: boolean } | undefined
+  let ended: Ended | undefined
   let win = old === undefined ? undefined : advance(old, now)
   if (win !== undefined) {
     // Another week while this one runs is another account's, window and all.
@@ -65,27 +69,33 @@ export function step(old: Win | undefined, now: number, crew: Crew, seen: Seen, 
     // Two sessions, answers crossed: the window told of was over when this one began.
     const past = five !== null && five.r <= win.r - WINDOW + SAME
     if (now >= win.r) ended = { win, early: false }
-    else if (moved && five !== null && !past && (other || fell)) ended = { win, early: !next }
+    else if (moved && five !== null && !past && (other || fell)) ended = { win, early: !next, ...(fell && { same: true }) }
     else if (other) return { win: { ...win, ...crewOf(win, crew) } } // an old number from a session that slept, or not this account
     if (ended) win = undefined
   }
   if (win === undefined) {
     if (five === null) return { ended }
+    // A week that fell stays fallen across the windows of its five hours.
+    const was = old?.w && week !== null && Math.abs(week.r - old.w.r) <= SAME ? old : undefined
+    const low = was !== undefined && (was.wfell === true || (moved && week!.p < was.w!.p - DROP))
     win = {
       r: five.r, from: now, p0: five.p, t: now, p: five.p, at: now, m: 0, n: 0, H: 0, A: 0, Ha: 0, Aa: 0,
       seg: [now, five.p, 0, 0], s: ZERO, alone: [0, 0], goal: -1,
-      full: 0, hour: null, w: week, ws: 0, top: 0, ss: 0, did: [0, 0, 0, 0],
-      busy: 0, mode: -1, cap: 0,
+      full: 0, hour: null, w: low && !moved ? was!.w : week, ...(low && { wfell: true }), ws: 0, top: 0, ss: 0, did: [0, 0, 0, 0],
+      busy: 0, mode: -1, cap: 0, ...(ended?.same && { fell: true }),
     }
   }
   win = { ...win, ...crewOf(win, crew) }
-  if (five !== null && (five.p > win.p || (fresh && five.p === win.p))) win = take(win, five.p, now)
+  // After a percent fell, a session asleep still says the higher one: only a new number raises it till the reset.
+  if (five !== null && ((five.p > win.p && (moved || !win.fell)) || (fresh && five.p === win.p))) win = take(win, five.p, now)
   if (week !== null) {
     const same = win.w !== null && Math.abs(week.r - win.w.r) <= SAME
-    if (same && week.p > win.w!.p) win = { ...win, w: week, ws: win.ws + week.p - win.w!.p }
-    // A new week, or the first word of one: what this window may take has to be found again.
+    // As for the five hours: a new number far below is a new allowance, and after it only a new one raises it.
+    if (same && week.p > win.w!.p && (moved || !win.wfell)) win = { ...win, w: week, ws: win.ws + week.p - win.w!.p }
+    else if (same && moved && week.p < win.w!.p - DROP) win = { ...win, w: week, wfell: true }
+    // A new week, or the first word of one.
     else if (!same && (win.w === null || week.r > win.w.r || fresh)) {
-      win = { ...win, w: week, ws: win.ws + (win.w === null ? 0 : week.p), goal: -1 }
+      win = { ...win, w: week, ws: win.ws + (win.w === null ? 0 : week.p) }
     }
   }
   if (win.hour === null && win.full === 0 && now >= win.r - 60 && now <= win.r - 45) {
@@ -122,9 +132,18 @@ const crewOf = (win: Win, crew: Crew) => ({
   x: crew.by === undefined && win.x === undefined ? undefined : about(win.x, crew),
 })
 
-export function rowOf({ win, early }: { win: Win; early: boolean }, mode: Mode, log?: readonly Mark[]): Row {
+/** Percent used as reckoned for the minute a window closed: the last reading and what the hours since have surely
+ * cost. Not told of a reading over 15 minutes old, or with no price; the row keeps what was read. */
+export function factOf(win: Win, cal: Cal | undefined): number | undefined {
+  if (win.full !== 0) return 100
+  const cost = priceOf(cal, win)
+  if (cost === null || win.r - win.at > OLD) return undefined
+  return r2(pace({ ...sight(win), b: cost.b, c: cost.c, m: 0, n: 0, left: 0, goal: 0, top: 0 }).used)
+}
+
+export function rowOf({ win, early, same }: Ended, mode: Mode): Row {
   const worked = early || win.full !== 0 || win.busy > win.r - 60
-  const marks = (early ? EARLY : 0) | (worked ? 0 : QUIET) | (win.r - win.at > 15 && win.full === 0 ? STALE : 0)
+  const marks = (early ? EARLY : 0) | (early && same ? FELL : 0) | (worked ? 0 : QUIET) | (win.r - win.at > OLD && win.full === 0 ? STALE : 0)
   let [off, f] = [0, 0]
   if (win.hour !== null && !early) {
     const [, stood, h, a, b, c] = win.hour
@@ -139,7 +158,7 @@ export function rowOf({ win, early }: { win: Win; early: boolean }, mode: Mode, 
     win.full === 0 ? 0 : Math.round(win.r - win.full), r2(win.H), r2(win.A), win.top, win.ss, marks,
     r2(win.goal < 0 ? TARGET : win.goal), r2(off), r2(f), win.p0, ...win.did,
     Math.round(win.r - win.from), Math.max(0, Math.round(win.r - win.at)), Math.round(win.cap),
-    ...more(win, log),
+    ...more(win),
   ]
 }
 
@@ -149,7 +168,11 @@ const none = (): Hist => ({ rows: [], weeks: [], resets: [] })
 export function record(hist: Hist | undefined, row: Row, now: number): Hist | undefined {
   const h = hist ?? none()
   // A limit given anew before its reset leaves two windows with one reset: the first is marked early.
-  if (h.rows.some(x => x[0] === row[0] && (x[10] & EARLY) === (row[10] & EARLY))) return undefined
+  // And it may be given anew more than once: rows of early closes are one window's only if they also began, ended
+  // and stood alike, which two sessions closing one window do.
+  const kind = (x: Row) => x[10] & (EARLY | FELL)
+  const twin = (x: Row) => x[0] === row[0] && kind(x) === kind(row) && (!(row[10] & EARLY) || [1, 14, 19].every(i => x[i] === row[i]))
+  if (h.rows.some(twin)) return undefined
   const all = [...h.rows, row].sort((a, b) => a[0] - b[0])
   const weeks = h.weeks.map(x => [...x] as Week)
   for (const old of all.filter(x => x[0] < now - KEEP)) {

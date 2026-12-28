@@ -1,39 +1,36 @@
 # Changelog
 
-## 0.2.0 (2026-12-25), a test version
+## 0.3.0 (2026-12-28), a test version
 
-- `/rubato report`: windows by mode, what the queue did, forecast error, agent-hours by model. The history moves there from `/rubato`.
-- Each window keeps what it was worked with: model codes and hours, versions, system, plan counts, minutes commands crawled.
-- What Rubato counted is marked with `≈`; a percent older than 5 minutes says its age.
-- In `log`, once the prices are known, `/rubato` says that `manual` will start advising.
-- A plan without a five-hour limit is told so and holds nobody (a spent week still holds).
-- A window that ends as the next one is told of is not closed early.
-- Includes the fix of 0.1.3.
-- Bash and PowerShell commands are timed again: the event used before never reaches a person's plugin, so nothing about commands was recorded.
-- `waiting for tests` / `long commands`: said only when every conversation and agent at work waits for one, and no agent is advised then; a window’s record keeps those minutes.
-- A shorter status line: `39% → 45% at reset · 7 agents`.
-- The last forecast and advice are in the store file under `say`, for a script to read; it goes stale after 15 minutes.
-- With less than a week of history, a heavy start of the week lowers the goal.
-- A new chart on the front page, drawn from six windows 0.1 recorded (since redrawn with ten windows).
-- Checked by tests on Linux only; not yet tried live, and not tried on Windows or macOS. That the pacing is of use is not proven.
+The plugin has a new name: **Rubaduck**, formerly Rubato. The command is `/rubaduck`. The record of the earlier version is not carried over.
 
-## 0.1.3 (2026-12-24)
+**New**
+- Agents and sessions are counted across all sessions: `here 2 · all 4 · sessions 3`, and `unseen` for a session whose agents are not known.
+- Ducks: sessions and agents stand on the edge of the prompt, or in the bottom line (`/rubaduck room on|off`).
+- In `auto`, before the limit runs out, Claude is asked to save the work and then to stop what will not finish. After the reset it is asked once to continue.
+- `auto` is offered after 3 windows with a good forecast, and goes back to `log` by itself when something goes wrong.
+- A date for the week: when it would reach its stop before its reset.
+- `/rubaduck share [file]`: numbers only, to attach to a report.
+- On a Claude Code older than 2.1.333, one line asks to update.
 
-- An answer from before the reset, arriving late, does not close the new window.
+**Changed**
+- The week no longer lowers the goal of a window. At the weekly stop (98%) no new agents begin, as before.
+- A queued task waits until the reset plus an hour, 6 hours at most, not one hour.
+- Nothing of the queue goes into a used up five-hour limit but by `/rubaduck run`, which says so.
+- `/rubaduck report` holds a window that the full week cut short against the goal for the share of its time the week was below the stop.
+- `make check`, `mvn verify` and `pnpm -r test` are recognised as tests.
+- The advice "commands take much longer than usual" is gone.
 
-## 0.1.2 (2026-12-24)
+**Fixed**
+- A queued task does not start twice after a failure and a reload.
+- Once a window has reached its goal, no queued agent begins until the reset, also when the last number is old.
+- Claude is told of tasks that never started, also after `/resume` or `/clear`.
+- A call of Claude Code that gets no answer no longer hangs a new agent for good.
 
-- `/rubato plan <file>`: a session that stands with room is reminded of the plan you agreed to.
-- After a reset the next stop is told once.
+**Not checked yet:** `auto` against real windows, Windows, macOS. See [tests](docs/tests.md).
 
-## 0.1.1 (2026-12-24)
+## Earlier test versions, under the name Rubato
 
-- Room for an agent is not always advice to start one: near the reset, while agents wait, while commands crawl; a possibly stuck agent is pointed out.
-- The ceiling counts a parent waiting for its agent.
-
-## 0.1.0 (2026-12-23)
-
-- Journal of five-hour windows and weekly percent, chart of what was left.
-- Prices of work, agents that fit, forecast, weekly goal.
-- Modes `log` (first), `manual`, `auto` with a queue; ceiling and weekly stop.
-- English, Russian and Chinese.
+- **0.2.0** (2026-12-25): the report, `waiting for tests`, a shorter status line, the last advice in the store file.
+- **0.1.1 to 0.1.3** (2026-12-24): the plan reminder; fixes of late readings and of advice near the reset.
+- **0.1.0** (2026-12-23): the record of windows, prices of work, the forecast, the three modes, English, Russian and Chinese.

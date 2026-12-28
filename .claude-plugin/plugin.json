@@ -1,12 +1,13 @@
 {
-  "name": "rubato",
-  "displayName": "Rubato",
-  "version": "0.2.0",
+  "name": "rubaduck",
+  "displayName": "Rubaduck",
+  "version": "0.3.0",
   "description": "Experimental. Paces background agents so the five-hour usage limit is neither exhausted early nor left unused",
   "author": {
-    "name": "Rubato contributors"
+    "name": "Rubaduck contributors"
   },
   "license": "MIT",
+  "engines": { "claude-code": ">=2.1.333" },
   "keywords": ["agents", "usage-limit", "pacing", "queue"],
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -37,7 +38,7 @@
     "language": {
       "type": "string",
       "title": "Language",
-      "description": "Of what Rubato says to you",
+      "description": "Of what Rubaduck says to you",
       "default": "en",
       "options": [
         "en",

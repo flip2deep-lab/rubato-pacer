@@ -1,6 +1,7 @@
-import { expect, mock, test } from 'claude-code/testing'
+import { expect, mock } from 'claude-code/testing'
 
 import { kindOf } from './load'
+import { test } from './long'
 
 const START = Date.UTC(2030, 0, 7, 9)
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -29,7 +30,7 @@ function world(on: any, kept: Record<string, unknown> = {}) {
   }
   on('agent.list', () => ({ value: [...w.agents.map(id => ({ id, status: 'running' })), ...w.still.map(id => ({ id, status: 'waiting' })), ...w.other] }))
   on('session.usage', () => ({ value: { startedAt: START, context: {}, rateLimits: w.limits } }))
-  on('command.register', () => ({ value: { command: 'rubato' } }))
+  on('command.register', () => ({ value: { command: 'rubaduck' } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('session.end', (_: any, e: any) => ({ sessionId: e.sessionId }))
   on('session.measure', (_: any, e: any) => ({ changed: e.changed }))
@@ -120,7 +121,7 @@ test('a store that always fails lets every event through', async ($, on) => {
   for (const name of ['store.get', 'store.set', 'store.keys', 'store.delete', 'agent.list', 'session.usage']) {
     any(on)(name, () => { throw new Error('down') })
   }
-  on('command.register', () => ({ value: { command: 'rubato' } }))
+  on('command.register', () => ({ value: { command: 'rubaduck' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('agent.spawn', () => ({ model: 'm', agentId: 'a1' }) as never)
@@ -130,20 +131,20 @@ test('a store that always fails lets every event through', async ($, on) => {
   await clock.advance(HOUR)
 })
 
-test('/rubato tells the state; forget erases it and stays silent', async ($, on) => {
+test('/rubaduck tells the state; forget erases it and stays silent', async ($, on) => {
   const w = world(on)
   w.limits = limits(47, START + 2 * HOUR)
   await any($).session.start(START_SESSION)
   await w.clock.advance(2_000)
-  const told = (await any($).command.run({ command: 'rubato', args: '' })).text
+  const told = (await any($).command.run({ command: 'rubaduck', args: '' })).text
   expect(told).toContain('47% used, resets in 2 h 00 min')
   expect(told).toContain('Week: 30% used')
-  await any($).command.run({ command: 'rubato', args: 'forget' })
-  expect(w.keys().length).toBe(0)
+  await any($).command.run({ command: 'rubaduck', args: 'forget' })
+  expect(w.keys().filter(x => !x.startsWith('s:')).length).toBe(0)
   await any($).turn.start({ text: '', turnId: 't1' })
   await w.clock.advance(HOUR)
-  expect(w.keys().length).toBe(0)
-  await any($).command.run({ command: 'rubato', args: 'log' })
+  expect(w.keys().filter(x => !x.startsWith('s:')).length).toBe(0)
+  await any($).command.run({ command: 'rubaduck', args: 'log' })
   await w.clock.advance(HOUR / 6)
   expect(w.get('win').p).toBe(47)
 })
@@ -154,7 +155,7 @@ const MIN = 60_000
 async function auto($: any, on: any, kept: Record<string, unknown> = {}, first = ['a'], more: { surfaces?: string[]; isInteractive?: boolean; hang?: boolean; limits?: unknown[]; bash?: (e: any) => unknown; ask?: (e: any) => Promise<unknown> } = {}) {
   const w = world(on, { cfg: { mode: 'auto' }, cal: CAL, ...kept })
   const seen = { ran: [] as any[], started: [] as any[], told: w.told, toasts: [] as string[], line: '', notes: [] as any[], answer: { result: { status: 'async_launched', agentId: 'q' } } as any }
-  on('tool.call', (_: any, e: any) => { seen.ran.push(e); return { result: {} } })
+  on('tool.call', (_: any, e: any) => { if (e.tool !== 'ListAgents') seen.ran.push(e); return { result: {} } })
   // The permission question stands between the call and the run.
   on('tool.check', async (_: any, e: any) => (await more.ask?.(e)) ?? { decision: 'allow' })
   on('tool.run', (_: any, e: any) => more.bash!(e) as never)
@@ -166,6 +167,8 @@ async function auto($: any, on: any, kept: Record<string, unknown> = {}, first =
   on('ui.toast', (_: any, e: any) => { seen.toasts.push(e.text); return { value: undefined } })
   on('ui.status', (_: any, e: any) => { seen.line = e.text; return { value: undefined } })
   on('session.append', (_: any, e: any, next: any) => { seen.notes.push(e); return next(e) })
+  const at = { sid: 's' }
+  on('session.id', () => ({ value: at.sid }))
   w.limits = more.limits ?? limits(40, START + 3 * HOUR)
   w.agents = first
   await $.session.start({ ...START_SESSION, isInteractive: more.isInteractive ?? true })
@@ -177,8 +180,8 @@ async function auto($: any, on: any, kept: Record<string, unknown> = {}, first =
   }
   const agent = (more: object = {}) =>
     $.tool.call({ tool: 'Agent', description: 'look', prompt: 'p', subagent_type: 'scout', model: 'haiku', isolation: 'worktree', ...more })
-  const say = async (args: string) => (await $.command.run({ command: 'rubato', args })).text as string
-  return { w, seen, measure, agent, say }
+  const say = async (args: string) => (await $.command.run({ command: 'rubaduck', args })).text as string
+  return { w, seen, measure, agent, say, at }
 }
 
 test('auto: an agent beyond what fits waits, and starts with every field once there is room', async ($, on) => {
@@ -254,14 +257,14 @@ test('auto: run starts the next one over the number, drop tells Claude without a
   expect(seen.told.length).toBe(0)
 })
 
-test('auto: after an hour Claude is asked once for all', async ($, on) => {
-  const { w, seen, measure, agent } = await auto(any($), on)
+test('auto: tasks past their time are named to Claude, once for all', { options: { agents: 1 }, timeoutMs: 30_000 }, async ($, on) => {
+  const { w, seen, agent } = await auto(any($), on)
   await agent()
   await agent({ description: 'second' })
-  for (let i = 0; i < 7; i++) {
-    await w.clock.advance(10 * MIN)
-    await measure(45 + i * 6)
-  }
+  // Three hours to the reset: they wait 240 minutes.
+  for (let i = 0; i < 23; i++) await w.clock.advance(10 * MIN)
+  expect(seen.told.length).toBe(0)
+  for (let i = 0; i < 2; i++) await w.clock.advance(10 * MIN)
   expect(seen.started.length).toBe(0)
   expect(seen.told.length).toBe(1)
   expect(seen.told[0].text).toContain('"look", "second"')
@@ -279,23 +282,13 @@ test('auto: a refused start is told to Claude and not tried again', async ($, on
   expect(seen.told[0].text).toContain('the user said no')
 })
 
-test('auto: near the limit the running turn is asked once to save the work', async ($, on) => {
-  const { seen, measure } = await auto(any($), on)
-  await any($).turn.start({ text: '', turnId: 't1' })
-  await measure(96)
-  await measure(97)
-  expect(seen.told.length).toBe(1)
-  expect(seen.told[0].wait).toBe(false)
-  expect(seen.told[0].text).toContain('96%')
-})
-
 test('auto: a queue lost with its session is told at the next start', async ($, on) => {
   const { w, seen, agent } = await auto(any($), on)
   await agent()
   await any($).session.end({ sessionId: 's', reason: 'other' })
   expect(w.get('lost')).toBe(1)
   await any($).session.start(START_SESSION)
-  expect(seen.toasts.some(x => x.includes('1 queued'))).toBe(true)
+  expect(seen.toasts.some(x => x.includes('queued tasks lost: 1'))).toBe(true)
   expect(w.get('lost')).toBe(undefined)
 })
 
@@ -317,26 +310,20 @@ test('the settings are read, and the language with them', { options: { language:
   expect(await say('')).toContain('Помещается сейчас: ≈0')
 })
 
-test('commands of agents are weighed every half hour, and their text is not kept', async ($, on) => {
-  const kinds = ['npm test', 'make all'].map((c, i) => [kindOf(c)!, 60, 9, 0, START / MIN + i])
-  const { w, bash, measure } = await live(any($), on, { cfg: { mode: 'log' }, cmd: { k: kinds, log: [] } })
+test('which kinds of commands ended is kept every half hour, and their text is not', async ($, on) => {
+  const { w, bash, measure } = await live(any($), on, { cfg: { mode: 'log' } })
   for (let i = 0; i < 7; i++) {
     await bash(i % 2 ? 'npm test -- secret' : 'cd /x && make all', 4, { agentId: 'a' })
     await w.clock.advance(MIN)
     await measure()
   }
-  const { log, k } = w.get('cmd')
-  expect(log.length).toBe(1)
-  expect(log[0][1]).toBe(4)
-  expect(log[0][2] >= 0.6).toBe(true)
-  // Crawling is not learned as usual.
-  expect(k.every((x: number[]) => x[1] === 60)).toBe(true)
+  expect(w.get('cmd').k.map((x: number[]) => x[0]).sort()).toEqual(['npm test', 'make all'].map(x => kindOf(x)!).sort())
+  expect(w.get('cmd').log).toEqual([])
   expect(JSON.stringify([...w.keys()].map(x => w.get(x))).includes('secret')).toBe(false)
 })
 
-test('a background command is timed to its notification, which passes unchanged', async ($, on) => {
-  const kinds = ['npm test', 'make all'].map((c, i) => [kindOf(c)!, 60, 9, 0, START / MIN + i])
-  const { w, bash, measure } = await live(any($), on, { cfg: { mode: 'log' }, cmd: { k: kinds, log: [] } })
+test('a background command is known by its notification, which passes unchanged', async ($, on) => {
+  const { w, bash, measure } = await live(any($), on, { cfg: { mode: 'log' } })
   for (const command of ['npm test', 'make all', 'npm test']) await bash(command, 0, { bg: true })
   await w.clock.advance(6 * MIN)
   const text = '<task-id>b0</task-id><status>completed</status>'
@@ -346,11 +333,8 @@ test('a background command is timed to its notification, which passes unchanged'
     await w.clock.advance(5 * MIN)
     await measure()
   }
-  const { log } = w.get('cmd')
-  expect(log.length).toBe(1)
-  // One came back after 6 minutes; two are still away: a queue is seen before it ends.
-  expect(log[0][3]).toBe(3)
-  expect(log[0][1] > 20).toBe(true)
+  // One came back; two are still away.
+  expect(w.get('cmd').k.map((x: number[]) => x.slice(0, 3))).toEqual([[kindOf('npm test')!, 360, 1]])
 })
 
 test('an old number said again by another session closes nothing', async ($, on) => {
@@ -412,7 +396,7 @@ test('auto: ten calls at once take no more than the free places', { options: { a
   expect(seen.ran.length).toBe(5)
 })
 
-test('auto: with nothing to go by the queue still keeps under the ceiling', { options: { agents: 1 } }, async ($, on) => {
+test('auto: with nothing to go by the queue still keeps under the ceiling', { options: { agents: 1 }, timeoutMs: 30_000 }, async ($, on) => {
   const { w, seen, agent } = await auto(any($), on)
   for (const x of ['one', 'two', 'three']) await agent({ description: x, prompt: x })
   // The window ends, and no number of the next one has come.
@@ -440,18 +424,16 @@ test('auto: the same call twice waits once; one with a name does not wait', asyn
   expect((await agent({ name: 'bob' })).deny).toBe(undefined)
 })
 
-test('auto: Claude is woken about late tasks once a window; later it reads of them with the next request', async ($, on) => {
-  const { w, seen, measure, agent } = await auto(any($), on)
-  for (let hour = 0; hour < 2; hour++) {
-    await agent({ prompt: `p${hour}` })
-    for (let i = 0; i < 7; i++) {
-      await w.clock.advance(10 * MIN)
-      await measure(45 + hour * 24 + i * 3)
-    }
-  }
-  expect(seen.told.length).toBe(1)
-  expect(seen.notes.length).toBe(1)
-  expect(w.get('win').did[3]).toBe(2)
+test('auto: Claude is woken about late tasks once a window; later it reads of them with the next request', { options: { agents: 1 }, timeoutMs: 30_000 }, async ($, on) => {
+  // No window is known: each waits the longest a task may, 360 minutes.
+  const { w, seen, agent } = await auto(any($), on, {}, ['a'], { limits: [] })
+  await agent({ prompt: 'p0' })
+  await w.clock.advance(30 * MIN)
+  await agent({ prompt: 'p1' })
+  for (let i = 0; i < 34; i++) await w.clock.advance(10 * MIN)
+  expect([seen.told.length, seen.notes.length]).toEqual([1, 0])
+  for (let i = 0; i < 4; i++) await w.clock.advance(10 * MIN)
+  expect([seen.told.length, seen.notes.length]).toEqual([1, 1])
 })
 
 test('forget stays silent when an agent starts after it', async ($, on) => {
@@ -459,18 +441,17 @@ test('forget stays silent when an agent starts after it', async ($, on) => {
   await say('forget')
   await any($).agent.spawn({ prompt: 'p', description: 'd', subagentType: 'x' })
   await w.clock.advance(HOUR)
-  expect(w.keys()).toEqual([])
+  expect(w.keys().filter(x => !x.startsWith('s:'))).toEqual([])
 })
 
 test('a background command of an agent is not followed: its end may never be told here', async ($, on) => {
-  const kinds = ['npm test', 'make all'].map((c, i) => [kindOf(c)!, 60, 9, 0, START / MIN + i])
-  const { w, bash, measure } = await live(any($), on, { cfg: { mode: 'log' }, cmd: { k: kinds, log: [] } })
+  const { w, bash, measure } = await live(any($), on, { cfg: { mode: 'log' } })
   for (const command of ['npm test', 'make all', 'npm test']) await bash(command, 0, { bg: true, agentId: 'a' })
   for (let i = 0; i < 14; i++) {
     await w.clock.advance(5 * MIN)
     await measure()
   }
-  expect(w.get('cmd').log).toEqual([])
+  expect(w.get('cmd')).toBe(undefined)
 })
 
 test('auto: one task for two models is two agents; the very same call is told to be a twin', async ($, on) => {
@@ -493,15 +474,15 @@ test('auto: agents that wait for a permission take their places', async ($, on) 
 })
 
 for (const [name, cfg] of [['nobody chose a mode', undefined], ['the choice is broken', { mode: 'fast' }]] as const) {
-  test(`${name}: Rubato only records`, async ($, on) => {
+  test(`${name}: Rubaduck only records`, async ($, on) => {
     const { w, seen, measure, agent, say } = await auto(any($), on, { cfg }, ['a', 'b', 'c'])
     for (let i = 0; i < 20; i++) {
       await measure()
       await w.clock.advance(MIN)
     }
     expect((await agent()).deny).toBe(undefined)
-    expect([seen.toasts.length, seen.line ?? '', w.turns]).toEqual([0, '', 0])
-    expect(await say('')).toContain('Rubato: log (records only)')
+    expect([seen.toasts.length, seen.line, w.turns]).toEqual([0, 'here 3 · all 3 · sessions 1', 0])
+    expect(await say('')).toContain('Rubaduck: log (records only)')
     expect(await say('')).not.toContain('fit now')
     expect(w.get('win').mode).toBe(0)
     await say('pause 10')
@@ -539,16 +520,21 @@ for (const [price, own] of [[2.5, 3], [5, 4], [12, 6]] as const) {
       }
       w.limits = limits(Math.floor(used), reset)
       await any($).session.measure({ context: {}, rateLimits: w.limits, changed: ['rateLimits'] })
-      await w.clock.advance(3 * MIN)
-      await begun()
-      most = Math.max(most, running.length)
-      used += (own + price * running.length) / 20
-      running = running.map(x => x - 3).filter(x => x > 0)
-      w.agents = running.map((_, i) => `a${i}`)
+      // Looked at often, and the engine tells of what the queue starts, as it does of any agent.
+      for (let half = 0; half < 6; half++) {
+        await w.clock.advance(MIN / 2)
+        const before = started
+        await begun()
+        for (const x of seen.started.slice(before)) await any($).agent.spawn({ prompt: x.input.prompt, description: x.input.description, subagentType: 'x' })
+        most = Math.max(most, running.length)
+        used += (own + price * running.length) / 120
+        running = running.map(x => x - 0.5).filter(x => x > 0)
+        w.agents = running.map((_, i) => `a${i}`)
+      }
     }
     const told = [...seen.told, ...seen.notes].map(x => JSON.stringify(x)).join(' ')
-    const waits = (await any($).command.run({ command: 'rubato', args: '' })).text as string
-    // Read last: /rubato looks too, and may start one more.
+    const waits = (await any($).command.run({ command: 'rubaduck', args: '' })).text as string
+    // Read last: /rubaduck looks too, and may start one more.
     const ids = [...seen.ran.map(x => x.description), ...seen.started.map(x => x.input.description)]
     expect(new Set(ids).size).toBe(ids.length)
     const lost = Array.from({ length: asked }, (_, i) => `t${i}`).filter(x => !ids.includes(x) && !told.includes(`\\"${x}\\"`) && !waits.includes(`. ${x} (`))
@@ -629,6 +615,8 @@ for (const [name, own] of [
     test(`auto: another account's window (week ${at === null ? 'none' : at - START / MIN}) holds nobody: ${name}`, { options: { agents: 3 } }, async ($, on) => {
       const { w, seen, agent, say } = await auto(any($), on, { win: windowOf(at === null ? null : { r: at, p: 99 }) }, [], { limits: [...own] })
       await any($).turn.start({ text: '', turnId: 't1' })
+      // With no limits heard, a week at its stop in the store may be this account's: nobody new begins.
+      if (own.length === 0) return void expect(String((await agent({ prompt: 'p1' })).deny)).toContain('Not an error')
       expect((await agent({ prompt: 'p1' })).deny).toBe(undefined)
       await any($).session.measure({ context: {}, rateLimits: w.limits, changed: ['rateLimits'] })
       await w.clock.advance(3 * MIN)
@@ -657,7 +645,7 @@ for (const [name, next] of [['a window only', [one('five_hour', 10, START + 3 * 
   })
 }
 
-test('auto: a spent week heard before the first agent holds, and /rubato says so between windows', { options: { agents: 3 } }, async ($, on) => {
+test('auto: a spent week heard before the first agent holds, and /rubaduck says so between windows', { options: { agents: 3 } }, async ($, on) => {
   const { w, agent, say } = await auto(any($), on, {}, [], { limits: [] })
   w.limits = [one('seven_day', 99, START + 90 * HOUR)]
   await any($).session.measure({ context: {}, rateLimits: w.limits, changed: ['rateLimits'] })
@@ -693,7 +681,7 @@ async function manual($: any, on: any, reset: number, agents: string[], kept: Re
   }
   return { ...x, pass }
 }
-const added = (toasts: string[]) => toasts.filter(x => x.startsWith('Room for'))
+const added = (toasts: string[]) => toasts.filter(x => x.startsWith('Free places'))
 
 test('manual: just before the reset no agent is advised, and the reason is said', async ($, on) => {
   const { seen, pass, say, w } = await manual(any($), on, 35, ['a'])
@@ -716,16 +704,8 @@ test('manual: agents that wait for their own work are no room for more', async (
   w.still = ['x', 'y']
   await pass(3)
   expect(added(seen.toasts)).toEqual([])
-  expect(seen.line).toContain('of their own or an approval: 2')
-  expect(await say('')).toContain('of their own or an approval: 2')
-})
-
-test('manual: crawling commands are no room for more', async ($, on) => {
-  const at = Math.floor(START / MIN / 30) * 30
-  const { seen, pass } = await manual(any($), on, 180, [], { cmd: { k: [], log: [[at, 3, 0.9, 5]] } })
-  await pass(3)
-  expect(added(seen.toasts)).toEqual([])
-  expect(seen.line).toContain('much longer than usual')
+  expect(seen.line).toContain('2 waiting for background work or an approval')
+  expect(await say('')).toContain('2 waiting for background work or an approval')
 })
 
 test('manual: an agent at work while the limit stands still is to be looked at, once', async ($, on) => {
@@ -755,7 +735,7 @@ test('auto: a standing limit is told too, with no turn', async ($, on) => {
   expect(w.turns).toBe(0)
 })
 
-test('/rubato names why the last window ended short, and only outside log', async ($, on) => {
+test('/rubaduck names why the last window ended short, and only outside log', async ($, on) => {
   const r = START / MIN - 60
   const row = [r, 64, 30, 4, 1, 0, 5, 10, 3, 1, 0, 92, 0, 0, 0, 0, 0, 0, 0, 200, 0, 45]
   // An older window, shorter still: it is the last one that is spoken of.
@@ -763,7 +743,7 @@ test('/rubato names why the last window ended short, and only outside log', asyn
   const { say, w } = await manual(any($), on, 180, [], { hist: { rows: [before, row], weeks: [], resets: [] } })
   const short = await say('')
   expect(short).toContain('Last window: 64% used at the reset')
-  expect(short).toContain('/rubato report')
+  expect(short).toContain('/rubaduck report')
   expect(short).not.toContain('short of its goal')
   const told = await say('report')
   expect(told).toContain('28 points short of its goal')
@@ -780,7 +760,8 @@ test('log: none of the new words', async ($, on) => {
   const { seen, w } = await manual(any($), on, 35, ['a'], { cfg: { mode: 'log' } })
   w.still = ['x', 'y']
   for (let i = 0; i < 25; i++) await w.clock.advance(MIN)
-  expect([seen.toasts.length, seen.line ?? '']).toEqual([0, ''])
+  // The count of agents and sessions stands in every mode; no percent, forecast or advice.
+  expect([seen.toasts.length, seen.line]).toEqual([0, 'here 3 · all 3 · sessions 1'])
 })
 
 test('auto: a resumed agent does not give back the place kept for a new one', async ($, on) => {
@@ -835,15 +816,16 @@ test('manual: a parent that waits for its own agent is not counted beside it', a
   expect(seen.line).not.toContain('Add no agents')
 })
 
-test('manual: with no room, no reason for adding nobody is given', async ($, on) => {
+test('manual: with no room, waiting agents are not the reason given', async ($, on) => {
   const { seen, pass, say, w } = await manual(any($), on, 180, ['a', 'b', 'c'])
   w.still = ['w', 'x', 'y', 'z']
   await pass(3)
-  expect(seen.line).not.toContain('Add no agents')
-  expect(await say('')).not.toContain('Add no agents')
+  // The forecast is why, not those who wait.
+  expect(seen.line).toContain('2 too many: >100%')
+  expect(seen.line + (await say(''))).not.toContain('approval')
 })
 
-test('log: /rubato gives no reason and no doubt, after `manual` too', async ($, on) => {
+test('log: /rubaduck gives no reason and no doubt, after `manual` too', async ($, on) => {
   const { pass, say, w } = await manual(any($), on, 180, [])
   w.still = ['x', 'y']
   await pass(3)
@@ -858,15 +840,6 @@ test('log: /rubato gives no reason and no doubt, after `manual` too', async ($, 
   expect(await say('')).not.toContain('stuck')
 })
 
-test('auto: crawling commands are not named: nothing is held for them yet', async ($, on) => {
-  const at = Math.floor(START / MIN / 30) * 30
-  const { seen, say, w, measure } = await auto(any($), on, { cmd: { k: [], log: [[at, 3, 0.9, 5]] } }, [])
-  await w.clock.advance(MIN)
-  await measure()
-  expect(seen.line).not.toContain('Add no agents')
-  expect(await say('')).not.toContain('Add no agents')
-})
-
 test('auto: a parent that waits for its child keeps its place under the ceiling', async ($, on) => {
   // No prices yet: only the ceiling of five decides.
   const { w, agent } = await auto(any($), on, { cal: null }, ['a', 'b', 'c'])
@@ -874,28 +847,6 @@ test('auto: a parent that waits for its child keeps its place under the ceiling'
   w.other = [{ id: 'child', status: 'running', parentId: 'p' }]
   expect(String((await agent()).deny)).toContain('Not an error')
 })
-
-for (const [name, log, learned] of [
-  ['while they still crawl', [[START / MIN, 2.5, 0.9, 5]], false],
-  ['with nothing on record', [], true],
-] as const) {
-  test(`commands 1.7 times their usual length, ${name}`, async ($, on) => {
-    const kinds = ['npm test', 'make all'].map((c, i) => [kindOf(c)!, 600, 9, 0, START / MIN + i])
-    const { w, start, measure } = await live(any($), on, { cfg: { mode: 'log' }, cmd: { k: kinds, log } })
-    const ends = new Map<number, () => unknown>()
-    for (let minute = 0; minute < 50; minute++) {
-      if (minute % 5 === 0) ends.set(minute + 17, await start((minute / 5) % 2 ? 'npm test' : 'make all', { agentId: 'a' }))
-      await ends.get(minute)?.()
-      await w.clock.advance(MIN)
-      if (minute % 5 === 4) await measure()
-    }
-    const { k, log: marks } = w.get('cmd')
-    expect(marks.at(-1)[1] >= 1.5).toBe(true)
-    expect(k.some((x: number[]) => x[1] !== 600)).toBe(learned)
-    // Those still running end with the test.
-    for (const [minute, end] of ends) if (minute >= 50) await end()
-  })
-}
 
 const PLAN = '- [ ] parse the input\n- [x] draw the chart\n- [ ] write the note\n'
 /** A session with room and nobody at work, and a plan file it can be told of. */
@@ -910,7 +861,7 @@ async function planned($: any, on: any, how: { mode?: string; reset?: number; ag
   })
   const x = await manual($, on, how.reset ?? 180, how.agents ?? [], { cfg: { mode: how.mode ?? 'manual' }, ...how.kept }, { hang: how.hang })
   if (how.agree !== false) await x.say('plan docs/my plan.md')
-  const told = () => x.seen.toasts.filter((t: string) => t.includes('agreed plan'))
+  const told = () => x.seen.toasts.filter((t: string) => t.includes('Open tasks in the plan') || t.includes('The plan changed'))
   return { ...x, file, told }
 }
 
@@ -950,7 +901,7 @@ for (const [name, how, then] of [
   ['all is done', {}, (x: any) => { x.file.text = PLAN.replaceAll('[ ]', '[x]') }],
   ['the file is gone', {}, (x: any) => { x.file.text = null }],
   ['the mode is log', { mode: 'log' }, undefined],
-  ['Rubato is paused', {}, (x: any) => x.say('pause 120')],
+  ['Rubaduck is paused', {}, (x: any) => x.say('pause 120')],
   ['the week is spent', {}, (x: any) => { x.w.limits = limits(40, START + 180 * MIN, 99) }],
 ] as const) {
   test(`no reminder while ${name}`, async ($, on) => {
@@ -978,9 +929,9 @@ test('a changed list of tasks asks for a new agreement, once, and reminds no mor
   expect(seen.toasts.at(-1)).toContain('3')
 })
 
-test('the plan is told by /rubato, refused when it cannot be, and let go', async ($, on) => {
+test('the plan is told by /rubaduck, refused when it cannot be, and let go', async ($, on) => {
   const { say, file, pass, told, w } = await planned(any($), on, { agree: false })
-  expect(await say('plan')).toContain('/rubato plan <file>')
+  expect(await say('plan')).toContain('/rubaduck plan <file>')
   file.text = null
   expect(await say('plan no.md')).toContain('Cannot read')
   file.text = 'just words'
@@ -1050,17 +1001,25 @@ test('auto: no reminder while an agent is in the queue', async ($, on) => {
   expect(x.told()).toEqual([])
 })
 
+/** Other sessions at work: whenever their marks are read, they are of the minute in `at`. */
+function renewed(on: any, beats: Record<string, object>) {
+  const at = { t: START / MIN }
+  on('store.get', { key: /^s:(other|busy|waits)$/ }, (_: any, e: any) => ({ value: { ...beats[e.key], t: at.t } }))
+  return at
+}
+
 test('no reminder while an agent of another session may be stuck', async ($, on) => {
-  const beat = { t: START / MIN + 1000, m: 0, n: 1 }
-  const x = await planned(any($), on, { reset: 100, agree: false, kept: { 's:other': beat } })
-  await x.pass(20)
+  const at = renewed(on, { 's:other': { m: 0, n: 1 } })
+  const x = await planned(any($), on, { reset: 100, agree: false, kept: { 's:other': {} } })
+  const minute = () => ((at.t += 1), 40)
+  await x.pass(20, minute)
   expect(x.seen.line).toContain('stuck')
   await x.say('plan p.md')
-  await x.pass(12)
+  await x.pass(12, minute)
   expect(x.told()).toEqual([])
 })
 
-test('a plan file that never answers holds neither the looks nor /rubato', async ($, on) => {
+test('a plan file that never answers holds neither the looks nor /rubaduck', async ($, on) => {
   const x = await planned(any($), on)
   x.file.stuck = true
   await x.pass(12)
@@ -1084,7 +1043,7 @@ test('after the reset an idle session is reminded once, with no reading yet', as
   expect(told().length).toBe(1)
   await pass(70)
   expect(told().length).toBe(2)
-  expect(told()[1]).toContain('no new reading')
+  expect(told()[1]).toContain('has reset')
   await pass(90)
   expect(told().length).toBe(2)
   // The first reading of the new window brings nothing new.
@@ -1098,7 +1057,7 @@ test('after the reset an idle session is reminded once, with no reading yet', as
 })
 
 for (const [name, reading] of [['a reading of the new window', true], ['no reading yet', false]] as const) {
-  test(`after the reset reminder, a task closed by agents is told at the next stop: ${name}`, async ($, on) => {
+  test(`after the reset reminder, a task closed by agents is told at the next stop: ${name}`, { timeoutMs: 60_000 }, async ($, on) => {
     const { pass, told, file, w } = await planned(any($), on, { reset: 60 })
     await pass(12)
     await pass(70)
@@ -1178,14 +1137,14 @@ for (const [name, given, unused] of [
   ['no reading at all yet', [], false],
   ['both limits', limits(4, START + 5 * HOUR), false],
 ] as const) {
-  test(`with ${name} /rubato ${unused ? 'says it is not used' : 'does not say it is unused'}`, async ($, on) => {
+  test(`with ${name} /rubaduck ${unused ? 'says it is not used' : 'does not say it is unused'}`, async ($, on) => {
     const w = world(on, { cfg: { mode: 'manual' } })
     const toasts: string[] = []
     on('ui.toast', (_: any, e: any) => { toasts.push(e.text); return { value: undefined } })
     w.limits = [...given]
     await any($).session.start(START_SESSION)
     for (let i = 0; i < 5; i++) await w.clock.advance(MIN)
-    const told = (await any($).command.run({ command: 'rubato', args: '' })).text
+    const told = (await any($).command.run({ command: 'rubaduck', args: '' })).text
     expect(told.includes('not used')).toBe(unused)
     if (unused) {
       expect(told).not.toContain('No usage reading')
@@ -1243,19 +1202,17 @@ test('the row says that the agreed list changed', async ($, on) => {
   expect(x.w.get('hist').rows[0][26]).toBe(-1)
 })
 
-test('the row holds the version of Rubato and the minutes the computer held', async ($, on) => {
+test('the row holds the version of Rubaduck', async ($, on) => {
   on('fs.read', () => ({ value: '{"version":"0.2.0"}' }))
-  const at = START / MIN
-  const w = world(on, { cmd: { k: [], log: [[at + 10, 3, 0.9, 5]] } })
+  const w = world(on)
   w.limits = limits(4, START + HOUR)
   await any($).session.start(START_SESSION)
   await w.clock.advance(2 * HOUR)
   const [row] = w.get('hist').rows
   expect(row[22]).toBe(2000)
-  expect(row.slice(27, 29)).toEqual([30, 30])
 })
 
-test('/rubato report in Russian', { options: { language: 'ru' } }, async ($, on) => {
+test('/rubaduck report in Russian', { options: { language: 'ru' } }, async ($, on) => {
   const r = START / MIN - 3000
   const row = (i: number, mode: number, used: number, idle: number, off: number, did: number[]) =>
     [r + i * 300, used, 30, 4, mode, idle, 5, 10, 3, 1, 0, 92, off, 10, 0, ...did, 300, 0, 0, 2000, 2001355, 4, -1, -1, -1, -1, 10506, 1, 6, 20500, 1, 3]
@@ -1271,13 +1228,13 @@ test('/rubato report in Russian', { options: { language: 'ru' } }, async ($, on)
   expect(w.turns).toBe(0)
 })
 
-test('what Rubato counted is marked, and an old percent says its age', async ($, on) => {
+test('what Rubaduck counted is marked, and an old percent says its age', async ($, on) => {
   const { w, seen, say } = await auto(any($), on, {}, [])
   const fresh = await say('')
   expect(fresh).toContain('At this pace: ≈')
   expect(fresh).toContain('Agents that fit now: ≈')
   expect(fresh).toContain('40% used, resets')
-  expect(seen.line).toMatch(/^40% → \d+% at reset · 0 agents/)
+  expect(seen.line).toMatch(/^40% → \d+% at reset · here 0 · all 0 · sessions 1/)
   await w.clock.advance(4 * MIN)
   expect(await say('')).not.toContain('ago')
   await w.clock.advance(5 * MIN)
@@ -1293,20 +1250,20 @@ for (const [name, kept, told] of [
   test(`the first step for a new person: ${name}`, async ($, on) => {
     const { say, seen, w } = await auto(any($), on, { ...kept }, [])
     const text = await say('')
-    expect(text.includes('/rubato manual will')).toBe(told)
+    expect(text.includes('/rubaduck manual will')).toBe(told)
     expect([seen.toasts.length, w.turns]).toEqual([0, 0])
   })
 }
 
 /** As Claude Code really tells of commands: `classic.PostToolUse` never reaches a person's plugin, the built-in
  * guard sends the event past it. Only the call itself and the later notification arrive. */
-async function live($: any, on: any, kept: Record<string, unknown> = {}, agents: string[] = []) {
+async function live($: any, on: any, kept: Record<string, unknown> = {}, agents: string[] = [], given?: unknown[]) {
   const open: ((x: unknown) => void)[] = []
   let nth = 0
-  const answer = (e: any) => new Promise(done => open.push((out?: unknown) => done(out ?? { result: e.run_in_background ? { backgroundTaskId: `b${nth++}` } : { stdout: 'out' } })))
+  const answer = (e: any) => e.tool === 'Agent' ? Promise.resolve({ result: {} }) : new Promise(done => open.push((out?: unknown) => done(out ?? { result: e.run_in_background ? { backgroundTaskId: `b${nth++}` } : { stdout: 'out' } })))
   const asked: ((x?: unknown) => void)[] = []
   const ask = (e: any) => (String(e.input?.command).startsWith('ask ') ? new Promise(done => asked.push(done)) : Promise.resolve(undefined))
-  const x = await auto($, on, { cfg: { mode: 'manual' }, cal: { r: 0, b0: 2, s: [0, 0, 0, 0, 0] }, ...kept }, agents, { bash: answer, ask })
+  const x = await auto($, on, { cfg: { mode: 'manual' }, cal: { r: 0, b0: 2, s: [0, 0, 0, 0, 0] }, ...kept }, agents, { bash: answer, ask, ...(given ? { limits: given } : {}) })
   /** Begins a command; what it returns ends it. */
   const start = async (command: string, more: { bg?: boolean; agentId?: string; tool?: string } = {}) => {
     const call = $.tool.call({ tool: more.tool ?? 'Bash', command, ...(more.bg ? { run_in_background: true } : {}), ...(more.agentId ? { agentId: more.agentId } : {}) })
@@ -1385,19 +1342,22 @@ test('another session that waits for tests is heard here', async ($, on) => {
   expect(seen.line).toContain(WAITS)
 })
 
-test('the status line: percent, forecast, agents at work; the name is the app’s to give, always English', { options: { language: 'ru' } }, async ($, on) => {
+test('the status line: percent, forecast, agents at work; the name is the app’s to give, one language throughout', { options: { language: 'ru' } }, async ($, on) => {
   const { w, seen, measure } = await auto(any($), on, { cfg: { mode: 'manual' } }, ['a', 'b', 'c', 'd', 'e', 'f', 'g'])
   await measure()
-  expect(seen.line).toMatch(/^40% → (\d+|>100)% at reset · 7 agents$/)
+  expect(seen.line).toMatch(/^40% → (\d+|>100)% к сбросу · здесь 7 · всего 7 · сессий 1 · /)
+  expect(seen.line).not.toMatch(/[a-z]/i)
+  // What a script reads stays English.
+  expect(w.get('say').line).toMatch(/^40% → (\d+|>100)% at reset · here 7 · all 7 · sessions 1 · 6 too many: >100% at the reset, goal 92%$/)
   w.agents = ['a']
   await measure()
-  expect(seen.line).toMatch(/^40% → \d+% at reset · 1 agent( · |$)/)
+  expect(seen.line).toMatch(/^40% → (\d+|>100)% к сбросу · здесь 1 · всего 1 · сессий 1( · |$)/)
 })
 
 test('the status line with no forecast yet still tells the percent and the agents', async ($, on) => {
   const { seen, measure } = await auto(any($), on, { cfg: { mode: 'manual' }, cal: undefined }, ['a', 'b'])
   await measure()
-  expect(seen.line).toBe('40% · 2 agents')
+  expect(seen.line).toBe('40% · here 2 · all 2 · sessions 1 · No advice: still learning what work costs here')
 })
 
 test('the last forecast and advice are written for a script to read, with no model turn', async ($, on) => {
@@ -1453,11 +1413,15 @@ test('one agent of four that runs tests does not hold the work; four of four do'
 })
 
 test('another session at work keeps the advice about agents, though this one waits', async ($, on) => {
-  const now = START / MIN
-  const beats = { 's:busy': { t: now + 10, m: 0, n: 3 }, 's:waits': { t: now + 10, m: 0, n: 0, wait: 2 } }
-  const { seen, bash, pass } = await live(any($), on, beats, [])
+  const beats = { 's:busy': { m: 0, n: 3 }, 's:waits': { m: 0, n: 0, wait: 2 } }
+  const at = renewed(on, beats)
+  const { seen, bash, w } = await live(any($), on, beats, [])
   await bash('npm test', 0, { bg: true })
-  await pass(10)
+  for (let i = 0; i < 10; i++) {
+    at.t += 1
+    await w.clock.advance(MIN)
+  }
+  expect(seen.line).toContain('sessions 3')
   expect(seen.line).not.toContain('waiting for')
 })
 
@@ -1482,7 +1446,7 @@ test('time at a permission question is not the command’s, for an agent as for 
   expect(w.get('cmd')?.k ?? []).toEqual([])
 })
 
-test('a refused command, a failed one and a broken-off one teach no usual length', async ($, on) => {
+test('a refused command, a failed one and a broken-off one are not kept', async ($, on) => {
   const { w, start, bash, pass, answerAsk } = await live(any($), on, {}, [])
   const call = any($).tool.call({ tool: 'Bash', command: 'ask make all' })
   await w.clock.settle()
@@ -1506,7 +1470,7 @@ test('PowerShell is timed as Bash is', async ($, on) => {
   await end()
 })
 
-test('the record of a window keeps the minutes tests held the work, and /rubato tells them', async ($, on) => {
+test('the record of a window keeps the minutes tests held the work, and /rubaduck tells them', async ($, on) => {
   const { w, say, bash, pass, note, measure } = await live(any($), on, {}, [])
   await bash('npm test', 0, { bg: true })
   await pass(60)
@@ -1577,4 +1541,472 @@ test('a session with no window of its own leaves another account’s word as it 
   const { w } = await auto(any($), on, { cfg: { mode: 'manual' }, say: word }, [], { limits: [] })
   await w.clock.advance(10 * MIN)
   expect(w.get('say')).toEqual(word)
+})
+
+/** What 0.2.0 leaves in the store, made up: a week that took 87 %, its window held to 7.8 %, commands said to crawl. */
+function left020() {
+  const now = START / MIN
+  const row = (i: number, used: number, spent: number, aim: number, tail: number[]) =>
+    [now - 120 - (4 - i) * 300, used, 87, spent, 1, 0, 5, 12.5, 3, 2, 0, aim, 1.5, 10, 0, 0, 0, 0, 0, 290, 3, 20, 2000, 2001357, 4, -1, -1, 120, 270, ...tail]
+  const beat = { t: now, m: 1, n: 1, by: [[20500, 1, 1]], wait: 0 }
+  return {
+    cfg: { mode: 'auto' },
+    cal: { r: now - 120, b0: 6, s: [3.1, 5.2, 20.4, 14.5, 47.25] },
+    hist: {
+      rows: [
+        row(0, 80, 16, 92, [20500, 5, 12.5]), row(1, 84, 18, 60.2, [20500, 5, 12.5, 45]), row(2, 60, 17, 31.4, [10506, 1, 2.5, 20500, 4, 10]),
+        row(3, 52, 17, 20.1, []), row(4, 50, 19, 9.6, [0, 5, 12.5]),
+      ],
+      weeks: [[2900, 30, 2100, 45]], resets: [[now - 4680, 96]],
+    },
+    win: {
+      r: now + 180, from: now - 120, p0: 0, t: now - 1, p: 12, at: now - 1, m: 1, n: 1, H: 2, A: 1.5, Ha: 2, Aa: 1.5,
+      seg: [now - 1, 12, 2, 1.5], s: [2, 1.5, 1.2, 12, 9], alone: [0, 0], goal: 7.8, full: 0, hour: null,
+      w: { r: now + 5400, p: 87 }, ws: 2, top: 2, ss: 2, did: [2, 0, 0, 2], busy: now - 1, mode: 2, cap: 15,
+      x: { by: [[20500, 1, 1, 2, 1.5]], stamp: [2000, 2001357, 4], plans: [[7, 5, 3]], changed: 0, tests: false, waited: 4 },
+    },
+    cmd: { k: [[kindOf('npm test')!, 61.5, 9, 0.11, now - 200], [kindOf('make all')!, 600, 2, 0, now - 90]], log: [[now - 60, 2.5, 0.9, 5], [now - 30, 3, 0.9, 5]] },
+    slot: [[now - 5, 'gone']], lost: 2, 's:other': beat,
+    say: { t: now - 1, till: now + 14, week: now + 5400, mode: 'auto', reset: now + 180, used: 12, end: 41, agents: 1, can: 0, advice: 'slow', line: '12%' },
+  }
+}
+/** The checks of 0.2.0, as they were: what they refuse, it would put aside after a way back. */
+const reads020 = (() => {
+  const num = (x: any) => typeof x === 'number' && Number.isFinite(x)
+  const nums = (x: any, size: number) => Array.isArray(x) && x.length === size && x.every(num)
+  return {
+    cal: (x: any) => num(x.r) && num(x.b0) && nums(x.s, 5),
+    hist: (x: any) => x.rows.every((q: any) => q.length >= 22 && q.every(num)) && x.weeks.every((q: any) => nums(q, 4)) && x.resets.every((q: any) => nums(q, 2)),
+    win: (x: any) =>
+      ['r', 'from', 'p0', 't', 'p', 'at', 'm', 'n', 'H', 'A', 'Ha', 'Aa', 'goal', 'full', 'ws', 'top', 'ss', 'busy', 'mode', 'cap'].every(k => num(x[k])) &&
+      nums(x.seg, 4) && nums(x.s, 5) && nums(x.alone, 2) && nums(x.did, 4) && (x.hour === null || nums(x.hour, 6)) &&
+      x.x.by.every((q: any) => nums(q, 5)) && Array.isArray(x.x.plans) && Array.isArray(x.x.stamp) && num(x.w.r) && num(x.w.p),
+    cmd: (x: any) => x.k.every((q: any) => nums(q, 5) && q[1] > 0) && Array.isArray(x.log) && x.log.every((q: any) => nums(q, 4)),
+  }
+})()
+
+test('auto: a week at 87 % lowers nothing: the goal is 92 and there is room', async ($, on) => {
+  const { cal, hist } = left020()
+  const { w, seen, agent, say } = await auto(any($), on, { cal, hist }, [], { limits: limits(12, START + 3 * HOUR, 87) })
+  expect(w.get('win').goal).toBe(92)
+  expect(await say('')).toContain('(goal 92%)')
+  expect((await agent()).deny).toBe(undefined)
+  // Nothing about agents; the week's forecast is told as it should be.
+  expect(seen.toasts.filter(x => !x.includes('the week lasts until about'))).toEqual([])
+})
+
+test('auto: the store of 0.2.0 is read, its low goal is let go, and 0.2.0 can read it again', async ($, on) => {
+  const old = left020()
+  const { w, agent, say, bash } = await live(any($), on, old, [], limits(12, START + 3 * HOUR, 87))
+  const readable = () => {
+    expect(w.keys().filter(k => k.endsWith('.bad'))).toEqual([])
+    for (const [key, check] of Object.entries(reads020)) if (w.get(key) !== undefined) expect([key, check(w.get(key))]).toEqual([key, true])
+  }
+  expect((await agent()).deny).toBe(undefined)
+  expect([w.get('win').goal, w.get('win').r, w.get('win').from]).toEqual([92, old.win.r, old.win.from])
+  expect(w.get('win').H >= 2 && w.get('win').x.waited >= 4).toBe(true)
+  expect(w.get('cal')).toEqual(old.cal)
+  expect(w.get('hist').rows).toEqual(old.hist.rows)
+  expect(await say('')).toContain('(goal 92%)')
+  readable()
+  for (let i = 0; i < 4; i++) await bash('make fast', 10)
+  await w.clock.advance(5 * MIN)
+  // A new kind is learned beside the old ones.
+  expect(w.get('cmd').k.length).toBe(3)
+  readable()
+  await w.clock.advance(3 * HOUR)
+  const { rows, weeks } = w.get('hist')
+  expect(rows.slice(0, 5)).toEqual(old.hist.rows)
+  expect(weeks).toEqual(old.hist.weeks)
+  expect(rows.length).toBe(6)
+  expect(rows[5][11]).toBe(92)
+  expect(rows[5].slice(27, 29)).toEqual([-1, -1])
+  expect((rows[5].length - 29) % 3 < 2).toBe(true)
+  expect(w.get('cal').r).toBe(old.win.r)
+  expect(w.get('cal').b0).toBe(6)
+  readable()
+  expect(await say('report')).toContain('Windows recorded: 36')
+})
+
+/** Plays a window of five hours: `plan` is minute, percent, week percent; `reset` is the minute the week resets at. */
+async function played($: any, on: any, reset: number, week: number, plan: [number, number, number][], kept: Record<string, unknown> = {}) {
+  const at = (five: number, spent: number, min: number) => [
+    { kind: 'five_hour', percentUsed: five, resetsAt: iso(START + 5 * HOUR) },
+    { kind: 'seven_day', percentUsed: spent, resetsAt: iso(START + reset * MIN + (min >= reset ? 168 * HOUR : 0)) },
+  ]
+  const x = await auto($, on, kept, ['a'], { limits: at(5, week, 0) })
+  let now = 0
+  for (const [min, five, spent] of plan) {
+    await x.w.clock.advance((min - now) * MIN)
+    now = min
+    x.w.limits = at(five, spent, min)
+    await $.session.measure({ context: {}, rateLimits: x.w.limits, changed: ['rateLimits'] })
+    await x.w.clock.advance(2_000)
+  }
+  await x.w.clock.advance((306 - now) * MIN)
+  const row = x.w.get('hist').rows.at(-1)
+  return { ...x, row, short: (await x.say('report')).split('\n').filter((l: string) => l.includes('points short of its goal')) }
+}
+
+test('a window whose week reached its stop six minutes before the reset ended short, and the report says so', async ($, on) => {
+  const { row, short } = await played(any($), on, 5400, 90, [[60, 20, 92], [150, 30, 94], [240, 38, 97], [294, 40, 98]])
+  expect([row[1], row[2]]).toEqual([40, 98])
+  // 92 for 292 of the 300 minutes: the last look below the stop was at 290, the first at it 294.
+  expect(Math.abs(row[11] - 92 * 292 / 300) < 0.1).toBe(true)
+  expect(short.length).toBe(1)
+  expect(short[0]).toContain('50 points short')
+})
+
+test('a window on a spent week that reset ten minutes before the end did not end short', async ($, on) => {
+  const { row, short } = await played(any($), on, 290, 98, [[60, 6, 98], [150, 6, 98], [240, 7, 98], [292, 7, 0]])
+  // The reset of the week is known to the minute.
+  expect(Math.abs(row[11] - 92 * 10 / 300) < 0.05).toBe(true)
+  expect(short).toEqual([])
+})
+
+test('a window on a spent week throughout has no goal', async ($, on) => {
+  const { row, short } = await played(any($), on, 5400, 98, [[60, 6, 98], [150, 6, 99], [240, 7, 99], [294, 7, 99]])
+  expect(row[11]).toBe(0)
+  expect(short).toEqual([])
+})
+test('a window below the stop throughout has the whole goal', async ($, on) => {
+  const { row, short } = await played(any($), on, 5400, 80, [[60, 20, 82], [150, 30, 84], [240, 38, 85], [294, 40, 86]])
+  expect(row[11]).toBe(92)
+  expect(short[0]).toContain('52 points short')
+})
+
+/** Many windows, one after another, each at `p` % with the week at `week` % and one agent at work; no new number for
+ * `age` minutes, then a call for a new agent. */
+for (const target of [50, 92]) for (const kept of [{ cal: CAL }, { cal: undefined }]) for (const week of [30, 97, 98]) {
+  test(`auto: at the goal (${target} %) no agent begins, however old the number is: week at ${week} %, prices ${kept.cal ? 'known' : 'not known'}`, { options: { target }, timeoutMs: 30_000 }, async ($, on) => {
+    const { w, seen, say } = await auto(any($), on, kept, ['a'], { limits: [] })
+    const got: string[] = [], want: string[] = []
+    let now = START + 2_000
+    const pass = async (min: number) => { await w.clock.advance(min * MIN); now += min * MIN }
+    for (const p of [target - 1, target, target + 5, 100]) for (const age of [16, 60]) {
+      w.agents = ['a']
+      w.limits = [{ kind: 'five_hour', percentUsed: p, resetsAt: iso(now + (age + 30) * MIN) }, { kind: 'seven_day', percentUsed: week, resetsAt: iso(now + 160 * HOUR) }]
+      await any($).session.measure({ context: {}, rateLimits: w.limits, changed: ['rateLimits'] })
+      await pass(age)
+      const before = seen.ran.length
+      await any($).tool.call({ tool: 'Agent', description: `${want.length}`, prompt: 'p', subagent_type: 'scout' })
+      const id = `${p} % ${age} min: `
+      got.push(id + (seen.ran.length > before))
+      // Below the goal an old number holds nobody under the ceiling; the week does.
+      want.push(id + (p < target && week < 98))
+      await say('drop 1')
+      if (kept.cal === undefined) {
+        await say('forget')
+        await say('auto')
+      }
+      await pass(60)
+    }
+    expect(got).toEqual(want)
+  })
+}
+
+for (const [name, cal] of [['known', CAL], ['not known', undefined]] as const) {
+  test(`auto: held at 100 % by an old number, the queue goes at the reset and not before: prices ${name}`, async ($, on) => {
+    const { w, seen, agent } = await auto(any($), on, { cal }, ['a'], { limits: [] })
+    w.limits = limits(100, START + 50 * MIN)
+    await any($).session.measure({ context: {}, rateLimits: w.limits, changed: ['rateLimits'] })
+    await w.clock.advance(20 * MIN)
+    await agent()
+    await agent({ description: 'second' })
+    await w.clock.advance(28 * MIN)
+    expect(seen.started.length).toBe(0)
+    // No new number has come: the clock alone ends the window.
+    await w.clock.advance(6 * MIN)
+    expect(seen.started.map(x => x.input.description)).toEqual(['look', 'second'])
+  })
+}
+
+/** What `aux` says of the window that ended: forecasts 4..1 h before it, minutes, step, turns, kinds, why not counted. */
+const auxOf = (w: any) => {
+  const [r, a4, a3, a2, a1, demand, free, stood, rung, turns, bg, fg, fork, child, flow, why] = w.get('aux').at(-1)
+  return { r, ahead: [a4, a3, a2, a1], demand, free, stood, rung, turns, kinds: [bg, fg, fork, child, flow], why }
+}
+
+test('auto: a lost window leaves its forecasts and the minutes of room nobody asked for, and hist as 0.2.0 reads it', async ($, on) => {
+  const { w, measure } = await auto(any($), on)
+  for (let i = 1; i <= 18; i++) {
+    await w.clock.advance(10 * MIN - 2_000)
+    await measure(40 + (8 * i) / 6)
+  }
+  await w.clock.advance(10 * MIN)
+  const x = auxOf(w)
+  expect(x.r).toBe(START / MIN + 180)
+  // Watched three hours: no forecast four hours before the reset. By hand, with one agent at 8 % an hour and the
+  // conversation's share of the time 1, 1/3 and 1/5: 40+16*3, 48+(8/3+8)*2, 56+(8/5+8).
+  expect(x.ahead).toEqual([-1, 88, 69, 66])
+  // A second agent fits from the 40th minute, when the talk's share has fallen to 0.43: (92-45.3-3.4*2.33)/18.7 = 2.07.
+  // Room counts until 20 minutes before the reset, the 160th.
+  expect(x.free).toBe(120)
+  expect([x.demand, x.stood, x.rung, x.turns]).toEqual([0, 0, 0, 0])
+  // Watched under 240 minutes, and more than 45 of them with room.
+  expect(x.why).toBe(4 | 8)
+  const hist = w.get('hist')
+  expect(Object.keys(hist).sort()).toEqual(['resets', 'rows', 'weeks'])
+  expect((hist.rows[0].length - 29) % 3 === 2).toBe(false)
+  expect(JSON.stringify(w.get('aux')).length < 200).toBe(true)
+})
+
+test('auto: aux counts the minutes agents waited, for this session and others, and how agents came', async ($, on) => {
+  const { w, measure, agent } = await auto(any($), on)
+  await agent()
+  for (const kind of [{ background: true }, { background: false }, { fork: true, background: true }, { parentAgentId: 'a', background: true }, { workflow: { runId: 'r', agentIndex: 1 }, background: true }]) {
+    await any($).agent.spawn({ prompt: 'p', description: 'd', subagentType: 'x', ...kind })
+  }
+  await any($).turn.complete({ turnId: 't', agentId: 'z', reason: 'answer', answer: '' })
+  for (let i = 0; i < 6; i++) {
+    await w.clock.advance(5 * MIN)
+    await measure(40 + i)
+  }
+  await w.clock.advance(3 * HOUR)
+  const x = auxOf(w)
+  expect(x.demand >= 29).toBe(true)
+  expect(x.stood).toBe(0)
+  expect(x.kinds).toEqual([1, 1, 1, 1, 1])
+})
+
+test('the queue of another session is demand, not room nobody asked for', async ($, on) => {
+  const now = START / MIN
+  const { w, measure } = await auto(any($), on, { 's:other': { t: now, m: 0, n: 0, q: 2 } })
+  await w.clock.advance(5 * MIN)
+  await measure(41)
+  expect(w.get('win').aux.demand >= 4).toBe(true)
+  expect(w.get('win').aux.free).toBe(0)
+})
+
+/** A window as another session of this account left it: `p` % used, three hours to the reset. */
+const leftAt = (p: number, more: object = {}) => ({
+  r: START / MIN + 180, from: START / MIN - 120, p0: 4, t: START / MIN - 1, p, at: START / MIN - 1, m: 0, n: 0, H: 1, A: 6, Ha: 1, Aa: 6,
+  seg: [START / MIN - 1, p, 1, 6], s: [0, 0, 0, 0, 0], alone: [0, 0], goal: 92, full: p >= 100 ? START / MIN - 1 : 0, hour: null,
+  w: { r: START / MIN + 90 * 60, p: 30 }, ws: 0, top: 3, ss: 1, did: [0, 0, 0, 0], busy: START / MIN - 1, mode: 2, cap: 0, ...more,
+})
+
+// 97 % of a week that may be another account's holds nobody, as below; the limit itself does.
+for (const [p, held] of [[100, true], [97, false], [40, false]] as const) {
+  test(`auto: a new session that has heard no limits yet remembers a window left at ${p} %`, { options: { agents: 3 }, timeoutMs: 30_000 }, async ($, on) => {
+    const { w, seen, agent } = await auto(any($), on, { win: leftAt(p) }, [], { limits: [] })
+    expect((await agent()).deny === undefined).toBe(!held)
+    if (!held) return
+    await w.clock.advance(170 * MIN)
+    expect(seen.started.length).toBe(0)
+    // The reset: what was remembered is over.
+    await w.clock.advance(12 * MIN)
+    expect(seen.started.length).toBe(1)
+  })
+}
+
+test('auto: a task waits till an hour past the reset, reckoned from the minute it was queued', { timeoutMs: 30_000 }, async ($, on) => {
+  const { w, seen, measure, agent, say } = await auto(any($), on)
+  await agent()
+  // Three hours to the reset: 180 + 60 minutes. An hour is no longer the end of it.
+  w.agents = ['a', 'b', 'c', 'd', 'e']
+  for (let i = 0; i < 17; i++) {
+    await w.clock.advance(10 * MIN)
+    await measure(41 + i)
+  }
+  expect(await say('')).toContain('Waiting: 1')
+  // The reset passes and a new window is told of: the hour beyond the old one is still counted from the queueing.
+  await w.clock.advance(12 * MIN)
+  w.limits = limits(95, START + 8 * HOUR)
+  await any($).session.measure({ context: {}, rateLimits: w.limits, changed: ['rateLimits'] })
+  for (let i = 0; i < 5; i++) await w.clock.advance(10 * MIN)
+  expect(await say('')).toContain('Waiting: 1')
+  // The letters of the steps near the limit are not about the queue.
+  const about = () => seen.told.filter(x => !x.text.includes('five-hour usage limit is at')).length + seen.notes.length
+  expect(about()).toBe(0)
+  for (let i = 0; i < 2; i++) await w.clock.advance(10 * MIN)
+  expect(await say('')).not.toContain('Waiting')
+  expect(about()).toBe(1)
+  expect(seen.started.length).toBe(0)
+})
+
+test('auto: on a spent week a task waits an hour, and Claude reads its name and the date of the weekly reset', async ($, on) => {
+  const { w, seen, agent } = await auto(any($), on, {}, [], { limits: limits(40, START + 3 * HOUR, 99) })
+  await agent()
+  for (let i = 0; i < 59; i++) await w.clock.advance(MIN)
+  expect(seen.notes.length).toBe(0)
+  for (let i = 0; i < 2; i++) await w.clock.advance(MIN)
+  const read = JSON.stringify(seen.notes)
+  expect(read).toContain('look')
+  expect(read).toContain(iso(START + 90 * HOUR).slice(0, 16))
+})
+
+test('auto: a percent that fell inside its window opens a new one, and the prices stay', async ($, on) => {
+  const { w, measure } = await auto(any($), on)
+  await measure(50)
+  await measure(30)
+  expect(w.get('win').p).toBe(30)
+  expect(w.get('cal').b0).toBe(8)
+  expect(w.get('hist').rows.length).toBe(1)
+})
+
+/** `on`, with one call to the engine failing from the moment it is named. The kit takes one hook a name, so every
+ * one laid here is wrapped. */
+function breaker(on: any) {
+  const down = { name: '' }
+  const wrapped: any = (name: string, ...rest: any[]) => {
+    const run = rest.pop()
+    return on(name, ...rest, (...args: any[]) => {
+      if (down.name === name) return { deny: `${name} is down` }
+      return run(...args)
+    })
+  }
+  return { down, on: wrapped }
+}
+
+// What stands between a call and its place in the queue.
+for (const name of ['clock.now', 'store.get', 'agent.list', 'agent.limits', 'session.usage']) {
+  test(`auto: with ${name} failing a call passes`, async ($, on) => {
+    const { down, on: laid } = breaker(on)
+    const { seen, agent } = await auto(any($), laid)
+    down.name = name
+    expect((await agent()).deny).toBe(undefined)
+    expect(seen.ran.length).toBe(1)
+  })
+}
+
+// What a look cannot do without. A toast or the status line that fails is dropped by the engine and fails nothing.
+for (const name of ['clock.now', 'store.get', 'store.set', 'store.keys', 'agent.list', 'session.usage']) {
+  test(`auto: after three looks failed by ${name} the queue goes, one a minute, and nobody new waits`, async ($, on) => {
+    const { down, on: laid } = breaker(on)
+    const { w, seen, agent } = await auto(any($), laid)
+    for (const x of ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight']) await agent({ description: x, prompt: x })
+    w.agents = ['a', 'b', 'c', 'd', 'e']
+    down.name = name
+    for (let i = 0; i < 5; i++) await w.clock.advance(MIN)
+    const gone = seen.started.length
+    expect(gone >= 1 && gone <= 5).toBe(true)
+    await w.clock.advance(MIN)
+    expect(seen.started.length).toBe(gone + 1)
+    expect((await agent({ description: 'new', prompt: 'new' })).deny).toBe(undefined)
+    expect(seen.started.map(x => x.input.description)).toEqual(['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'].slice(0, gone + 1))
+    // A look that succeeds holds again.
+    down.name = ''
+    await w.clock.advance(5 * MIN)
+    expect(String((await agent({ description: 'again', prompt: 'again' })).deny)).toContain('Not an error')
+  })
+}
+
+test('manual: the last agent is never one to stop; the line, /rubaduck and what a script reads say why to add none', async ($, on) => {
+  const { w, seen, measure, say } = await auto(any($), on, { cfg: { mode: 'manual' } }, ['a'])
+  for (let i = 0; i < 4; i++) {
+    await w.clock.advance(MIN)
+    await measure(85)
+  }
+  // One agent at work and none that fits.
+  expect(seen.toasts.filter(x => x.includes('Start no new agents'))).toEqual([])
+  expect(seen.toasts.filter(x => x.startsWith('Add no agents: >100%')).length).toBe(1)
+  expect(seen.line).toContain('Add no agents: >100%')
+  expect(await say('')).toContain('Add no agents: >100%')
+  expect(w.get('say').why).toContain('Add no agents: >100%')
+})
+
+test('manual: a goal reached is named though the number is old', async ($, on) => {
+  const { w, seen, measure, say } = await auto(any($), on, { cfg: { mode: 'manual' } }, ['a'])
+  await measure(95)
+  await w.clock.advance(20 * MIN)
+  const why = 'Add no agents: 95% used, the goal of 92% is reached'
+  expect(seen.line).toContain(why)
+  expect(await say('')).toContain(why)
+})
+
+test('/rubaduck report tells both prices and why nobody is to be added, in the language set', { options: { language: 'ru' } }, async ($, on) => {
+  const { measure, say } = await auto(any($), on, { cfg: { mode: 'manual' } }, ['a'])
+  await measure(85)
+  const told = await say('report')
+  expect(told).toContain('беседы ≈8.0%')
+  expect(told).toContain('агента ≈8.0%')
+  expect(told).toContain('Агентов не добавлять: ')
+})
+
+// 3-Н-6: what was queued and never started is said to Claude.
+const LEFT = 'never started'
+test('a plugin turned off with agents queued tells the conversation their names at once', { options: { agents: 1 } }, async ($, on) => {
+  const { seen, agent } = await auto(any($), on)
+  await agent({ description: 'the long one' })
+  await any($).session.end({ reason: 'unload', sessionId: 's', resume: { id: 's' } })
+  const told = seen.notes.map(x => JSON.stringify(x.message)).filter(x => x.includes(LEFT))
+  expect([told.length, told[0]!.includes('the long one')]).toEqual([1, true])
+})
+
+test('a session closed with agents queued is told their names once, when it goes on', { options: { agents: 1 } }, async ($, on) => {
+  const { seen, agent } = await auto(any($), on)
+  await agent({ description: 'the long one' })
+  await any($).session.end({ reason: 'prompt_input_exit', sessionId: 's', resume: { id: 's' } })
+  const told = () => seen.notes.map(x => JSON.stringify(x.message)).filter(x => x.includes(LEFT))
+  expect(told()).toEqual([])
+  await any($).session.start(START_SESSION)
+  await any($).session.start(START_SESSION)
+  expect([told().length, told()[0]!.includes('the long one'), seen.started.length]).toEqual([1, true, 0])
+})
+
+// 4-Н-1: the conversation left inside the process and taken up again: no `session.start` comes.
+for (const reason of ['resume', 'clear'] as const) {
+  test(`after ${reason === 'clear' ? '/clear' : '/resume'}, the conversation that queued is told once when taken up, another never`, { options: { agents: 1 } }, async ($, on) => {
+    const { seen, agent, at } = await auto(any($), on)
+    const told = () => seen.notes.map(x => JSON.stringify(x.message)).filter(x => x.includes(LEFT))
+    const turn = () => any($).turn.start({ text: '', turnId: 't' })
+    await agent({ description: 'the long one' })
+    await any($).session.end({ reason, sessionId: 's', resume: { id: 's' } })
+    at.sid = 'other'
+    await turn()
+    expect(told()).toEqual([])
+    // The other one leaves with a queue of its own: the names do not mix.
+    await agent({ description: 'a short one' })
+    await any($).session.end({ reason: 'resume', sessionId: 'other', resume: { id: 'other' } })
+    at.sid = 's'
+    await turn()
+    await turn()
+    expect(told().length).toBeLessThanOrEqual(1)
+    expect(told().join()).not.toContain('a short one')
+  })
+  test(`after ${reason === 'clear' ? '/clear' : '/resume'}, the names reach the conversation that queued`, { options: { agents: 1 } }, async ($, on) => {
+    const { seen, agent, at } = await auto(any($), on)
+    const told = () => seen.notes.map(x => JSON.stringify(x.message)).filter(x => x.includes(LEFT))
+    await agent({ description: 'the long one' })
+    await any($).session.end({ reason, sessionId: 's', resume: { id: 's' } })
+    at.sid = 'other'
+    await any($).turn.start({ text: '', turnId: 't' })
+    expect(told()).toEqual([])
+    at.sid = 's'
+    await any($).turn.start({ text: '', turnId: 't' })
+    await any($).turn.start({ text: '', turnId: 't2' })
+    expect([told().length, told()[0]!.includes('the long one'), seen.started.length]).toEqual([1, true, 0])
+  })
+}
+
+// A pause over a spent limit does not let the queue into it.
+for (const [p, gone] of [[100, 0], [40, 2]] as const) {
+  test(`/rubaduck pause at ${p} %: ${gone === 0 ? 'the queue waits for the reset and goes one a minute' : 'the whole queue goes at once'}`, { options: { agents: 1 }, timeoutMs: 30_000 }, async ($, on) => {
+    const { w, seen, agent, measure, say } = await auto(any($), on)
+    await agent({ description: 'first' })
+    await agent({ description: 'second' })
+    await measure(p)
+    const said = await say('pause 600')
+    expect(said.includes('one a minute')).toBe(gone === 0)
+    w.agents = []
+    await w.clock.advance(MIN)
+    expect(seen.started.length).toBe(gone === 0 ? 0 : 2)
+    if (gone > 0) return
+    await w.clock.advance(2 * HOUR + 50 * MIN)
+    expect(seen.started.length).toBe(0)
+    for (let i = 0; i < 30 && seen.started.length === 0; i++) await w.clock.advance(MIN)
+    expect(seen.started.length).toBe(1)
+    await w.clock.advance(MIN)
+    w.agents = []
+    await w.clock.advance(MIN)
+    expect(seen.started.length).toBe(2)
+  })
+}
+
+test('the hint of the command names every word', async ($, on) => {
+  let hint = ''
+  on('command.register', (_: any, e: any) => { hint = e.argumentHint; return { value: { command: 'rubaduck' } } })
+  on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
+  await any($).session.start(START_SESSION)
+  for (const word of ['room', 'share']) expect(hint).toContain(word)
 })

@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
-import { EARLY, WEEK } from './shape'
-import type { Row, Sums } from './shape'
-import { ZERO, add, goal, learn, pace, prices, share, spread } from './pace'
+import type { Row, Sums, Win } from './shape'
+import { ZERO, add, learn, pace, prices, share, spread, weekEnd, weekPace } from './pace'
 
 const near = (x: number, digits = 3) => Math.round(x * 10 ** digits) / 10 ** digits
 const T = 30_000_000
@@ -71,6 +70,15 @@ describe('how many agents fit', () => {
       expect(got.can >= 0 && got.can <= 5 && Number.isFinite(got.end)).toBe(true)
     }
   })
+  test('the parts of the rate, and what would fit with no ceiling', () => {
+    // By hand: s = 50 / 58; 8.621 an hour of talk, 6.034 an agent; (92 - 40 - 25.862) / 18.103 = 1.44
+    const x = at(40, 0, 2, 4, 1, 3, 3)
+    expect([near(x.talk), near(x.each), near(x.rate), x.fits]).toEqual([8.621, 6.034, 26.724, 1])
+    const cheap = at(10, 0, 2, 4, 0, 0, 0.5)
+    // s = 20 / 58: (92 - 10) / (2.414 * 0.5) = 67.9
+    expect([cheap.fits, cheap.can]).toEqual([67, 7])
+    expect([at(100, 0, 4, 8, 1, 0, 1).fits, at(100, 0, 0, 0, 0, 0, 1).can]).toEqual([0, 0])
+  })
   test('share of the time a conversation works', () => {
     expect(share(0, 0)).toBe(1)
     expect(near(share(1, 4))).toBe(0.333)
@@ -80,62 +88,6 @@ describe('how many agents fit', () => {
 /** a window that closed `ago` minutes ago: used, weekly points spent, goal, error, expected spending */
 const row = (ago: number, used: number, spent: number, aim = 92, err = 0, f = 0, marks = 0, mode = 2): Row =>
   [T - ago, used, 40, spent, mode, 0, 5, 20, 5, 1, marks, aim, err, f, 0, 0, 0, 0, 0, 300, 2, 0]
-
-describe('the goal of a window', () => {
-  const day = 1440
-  const left = (p: number, days: number) => ({ r: T + days * day, p })
-  /** a week that spent `d7` points, and one window before it to show a week is known */
-  const past = (d7: number): Row[] => [row(WEEK + 10, 92, 0), row(day, 92, d7)]
-  const of = (rows: Row[], p: number, days: number) => near(goal(rows, left(p, days), T, 92, 98, 0, 0.13), 1)
-
-  test('nothing spent before', () => expect(of(past(0), 40, 3)).toBe(92))
-  test('more asked than the week holds', () => expect(of(past(196), 49, 3.5)).toBe(46))
-  test('a quiet week', () => expect(of(past(20), 20, 7)).toBe(92))
-  test('one window may not take what is left', () => {
-    expect(of(past(90), 90, 0.5)).toBe(61.5)
-    expect(of(past(96), 96, 0.1)).toBe(32.1)
-  })
-  test('the week is used up', () => expect(of(past(150), 98, 2)).toBe(0))
-  test('no weekly limit', () => expect(goal(past(96), null, T, 92, 98)).toBe(92))
-  test('with less than a week of history, the days not seen count as an even share of the week', () => {
-    // 80 points in 1.2 days, then 14 a day for the other 5.8: 161 for seven days, 92 * 49 / (161 * 0.5)
-    expect(of([row(day, 92, 80)], 49, 3.5)).toBe(56)
-    // Spent no faster than the week allows: nothing is lowered.
-    expect(of([row(day, 92, 10)], 10, 6)).toBe(92)
-  })
-  test('a first day that spent 41 % of the week lowers the next window', () => {
-    // The five windows as recorded: reset minute, used, week points, mode.
-    const rows: Row[] = [[29968380, 40, 1, 0], [29968680, 84, 11, 0], [29968980, 60, 8, 0], [29969280, 52, 7, 1], [29969580, 50, 7, 1]].map(
-      ([r, used, spent, mode]) => [r!, used!, 40, spent!, mode!, 0, 5, 20, 5, 1, 0, 92, 0, 0, 0, 0, 0, 0, 0, 300, 2, 0])
-    // 34 points in 1.04 days and 6.1 days to the reset: 92 * 58 / (117.4 * 6.125 / 7)
-    expect(near(goal(rows, { r: 29978400, p: 40 }, 29969580, 92, 98), 1)).toBe(51.9)
-  })
-  test('a window held to a low goal is counted as what it would have asked', () => {
-    const rows = [row(WEEK + 10, 92, 0), row(day, 46, 50, 46)]
-    // 50 points at a goal of 46 are 100 at 92: 92 * 49 / (100 * 0.5) = 90.2
-    expect(of(rows, 49, 3.5)).toBe(90.2)
-  })
-  test('one that was only recorded was held to nothing', () => {
-    const rows = [row(WEEK + 10, 92, 12, 35.8, 0, 0, 0, 0), ...Array.from({ length: 21 }, (_, i) => row(480 * (21 - i) - 1, 92, 12, 35.8, 0, 0, 0, 0))]
-    // 92 * 98 / 252
-    expect(of(rows, 0, 7)).toBe(35.8)
-  })
-  test('what the window has taken already is not taken again', () => {
-    const from = (rows: Row[], p: number, days: number, used: number) => near(goal(rows, left(p, days), T, 92, 98, used, 0.13), 1)
-    expect(from([], 90, 4, 50)).toBe(92)
-    // 60 + 32 * 98 / 196
-    expect(from(past(196), 0, 7, 60)).toBe(76)
-  })
-  test('one that never came near its goal is counted as it was', () => {
-    const rows = [row(WEEK + 10, 92, 0), row(day, 20, 50, 46)]
-    expect(of(rows, 49, 3.5)).toBe(92)
-  })
-  test('the weekly price of a window comes from the record, since the last change of plan', () => {
-    const rows = [row(3 * day, 90, 90, 92, 0, 0, EARLY), row(2 * day, 50, 10), row(day, 50, 10)]
-    // 20 weekly points for 100: 0.2 each, 8 left
-    expect(near(goal(rows, left(90, 1), T, 92, 98), 1)).toBe(40)
-  })
-})
 
 describe('how sure a forecast is', () => {
   test('a quarter until eight windows are known', () => {
@@ -147,5 +99,36 @@ describe('how sure a forecast is', () => {
     const rows = Array.from({ length: 10 }, (_, i) => row(300 * (10 - i), 90, 10, 92, (i % 2 ? -1 : 1) * (i + 1), 10))
     // errors 0.1 … 1.0 of the expected spending; the 80th percentile is 0.8
     expect(near(spread(rows, 10), 1)).toBe(8)
+  })
+})
+
+describe('the end of the week', () => {
+  const now = (minutes: number, spent: number) => ({ from: T - minutes, t: T, ws: spent }) as Win
+  const five = Array.from({ length: 6 }, (_, i) => row(300 * (6 - i), 90, 5))
+  test('its pace is that of the last 24 hours of the calendar', () => {
+    // Three whole windows, four fifths of a fourth and this one: 23 points in a day, the rest is out of it.
+    expect(weekPace(five, now(120, 4))).toBe(23 / 24)
+    expect(weekPace([], now(300, 6))).toBe(1.2)
+  })
+  test('nights are in it: fifteen hours of work a day end in 96 hours, not 60', () => {
+    const day = (d: number) => [0, 300, 600].map(x => row(d * 1440 + x, 50, 6))
+    const rows = [...day(2), ...day(1), ...day(0)].sort((a, b) => a[0] - b[0])
+    const rate = weekPace(rows, now(0, 0))!
+    expect(rate).toBe(0.75)
+    expect(weekEnd(rate, { r: T + 10_000, p: 26 }, T, 98)).toBe(T + 96 * 60)
+  })
+  test('under five hours say nothing, and what was before another account does not count', () => {
+    expect(weekPace([], now(299, 9))).toBe(null)
+    expect(weekPace([], now(0, 0))).toBe(null)
+    const other = [...five.slice(0, 5), row(300, 90, 5, 92, 0, 0, 1)]
+    expect(weekPace(other, now(120, 4))).toBe(null)
+    expect(weekPace(other, now(300, 10))).toBe(2)
+  })
+  test('is told only when it comes before the reset', () => {
+    const week = (p: number, left = 5000) => ({ r: T + left, p })
+    expect(weekEnd(1, week(90), T, 98)).toBe(T + 480)
+    expect(weekEnd(1, week(90, 480), T, 98)).toBe(null)
+    expect([weekEnd(null, week(90), T, 98), weekEnd(0, week(90), T, 98), weekEnd(1, null, T, 98), weekEnd(1, week(98), T, 98), weekEnd(1, week(90, 0), T, 98)])
+      .toEqual([null, null, null, null, null])
   })
 })

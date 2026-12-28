@@ -16,11 +16,11 @@ const en = words('en')
 
 describe('the report', () => {
   test('nothing recorded yet', () => {
-    expect(report(undefined, undefined, 'manual', en)).toBe('No measurements yet.')
-    expect(report(hist([]), undefined, 'log', en)).toBe('No measurements yet.')
+    expect(report(undefined, 'manual', en)).toBe('No measurements yet.')
+    expect(report(hist([]), 'log', en)).toBe('No measurements yet.')
   })
   test('windows and weeks, the folded ones too', () => {
-    const told = report(hist([row(0), row(1)], [[2990, 10, 700, 50], [2991, 4, 300, 10]]), undefined, 'log', en)
+    const told = report(hist([row(0), row(1)], [[2990, 10, 700, 50], [2991, 4, 300, 10]]), 'log', en)
     expect(told).toContain('Windows recorded: 16, over 3 weeks')
     expect(told).toContain('14 of them older than 8 weeks, mode not kept: 71% used on average, 1 h 00 min idle')
   })
@@ -32,7 +32,7 @@ describe('the report', () => {
       row(3, { mode: 2, used: 90, did: [3, 2, 1, 1] }),
       row(4, { mode: 2, used: 90, did: [1, 1, 0, 0] }),
       row(5, { mode: 3 }),
-    ]), undefined, 'auto', en)
+    ]), 'auto', en)
     expect(told).toContain('log: 3 windows')
     expect(told).toContain('89% used on average; 1 ran out, 25 min idle; 1 ended over 5 points short of the goal')
     expect(told).toContain('forecast an hour before the reset off by 3.0 points (2 windows)')
@@ -45,7 +45,7 @@ describe('the report', () => {
   test('marked and barely watched windows stay out of the averages, and are counted', () => {
     const told = report(hist([
       row(0), row(1), row(2), row(3, { marks: EARLY, used: 10 }), row(4, { watched: 239, used: 10 }), row(5, { marks: 4, used: 10 }),
-    ]), undefined, 'log', en)
+    ]), 'log', en)
     expect(told).toContain('log: 3 windows')
     expect(told).toContain('80% used on average')
     expect(told).toContain('Left out of the averages: 3')
@@ -53,7 +53,7 @@ describe('the report', () => {
   })
   test('what was missing in the last window is told outside log only', () => {
     const h = hist([row(0, { used: 64 })])
-    expect(report(h, undefined, 'manual', en)).toContain('28 points short of its goal')
-    expect(report(h, undefined, 'log', en)).not.toContain('short of its goal')
+    expect(report(h, 'manual', en)).toContain('28 points short of its goal')
+    expect(report(h, 'log', en)).not.toContain('short of its goal')
   })
 })

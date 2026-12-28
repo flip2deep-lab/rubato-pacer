@@ -1,13 +1,11 @@
-// The arithmetic: how much an hour costs, how many agents fit, what a window may take. No `$` here.
+// The arithmetic: how much an hour costs, how many agents fit. No `$` here.
 // Percent of the five-hour limit, hours; `b` is an hour of a working conversation, `c` an hour of an agent.
-import { EARLY, WEEK, WINDOW } from './shape'
+import { EARLY, FELL, WINDOW } from './shape'
 import type { Cal, Reading, Row, Sums, Win } from './shape'
 
 export const ZERO: Sums = [0, 0, 0, 0, 0]
 /** Half the weight is gone after six windows with work in them. */
 const FADE = 0.5 ** (1 / 6)
-/** Weekly points for one five-hour point, until there is a record to take it from. */
-const WEEKLY = 0.13
 const LEAST = 0.05
 
 /** Takes in a stretch of `t` hours: `h` conversation-hours, `a` agent-hours, `d` points spent. */
@@ -71,49 +69,56 @@ export type Sight = {
 export type Pace = {
   s: number // how much dearer this window is than the prices say
   used: number
-  rate: number // per hour
+  talk: number // per hour, the conversations
+  each: number // per hour, one agent
+  rate: number // per hour, all
+  fits: number // agents, were there no ceiling
   can: number
   end: number
 }
 export function pace(x: Sight): Pace {
   const s = (x.used - x.p0 + 10) / (x.b * x.h + x.c * x.a + 10)
-  const used = x.used + s * (x.b * x.dh + x.c * x.da)
-  const rate = s * (x.b * x.m + x.c * x.n)
-  const room = Math.floor((x.goal - used - s * x.b * x.m * x.left) / (s * x.c * x.left))
-  const can = x.left <= 0 ? x.top : used >= x.goal ? 0 : Math.min(x.top, Math.max(0, room))
-  return { s, used, rate, can, end: used + rate * Math.max(0, x.left) }
+  const used = Math.min(100, x.used + s * (x.b * x.dh + x.c * x.da))
+  const [talk, each] = [s * x.b * x.m, s * x.c]
+  const rate = talk + each * x.n
+  const fits = x.left <= 0 ? Infinity : used >= x.goal ? 0 : Math.max(0, Math.floor((x.goal - used - talk * x.left) / (each * x.left)))
+  return { s, used, talk, each, rate, fits, can: Math.min(x.top, fits), end: used + rate * Math.max(0, x.left) }
 }
 
 /** Since the account or plan last changed. */
-const since = (rows: readonly Row[]) => rows.slice(rows.findLastIndex(x => (x[10] & EARLY) !== 0) + 1)
-
-/** The percent this window may reach, so the weekly limit lasts; `used` is what it has taken already.
- * In `log` nothing was held to its goal, so such a window is no sign of a wish for more. */
-export function goal(all: readonly Row[], week: Reading | null, now: number, target: number, stop: number, used = 0, each?: number): number {
-  if (week === null || week.r <= now) return target
-  if (week.p >= stop) return 0
-  const rows = since(all)
-  const days = (week.r - now) / 1440
-  let aim = target
-  if (rows.length > 0) {
-    // What seven days would have asked for with every window free to reach the target.
-    const asked = rows
-      .filter(x => x[0] > now - WEEK)
-      .reduce((sum, x) => sum + x[3] * (x[4] > 0 && x[1] >= 0.9 * x[11] ? Math.max(1, target / Math.max(x[11], 10)) : 1), 0)
-    // Days the record does not reach back to count as an even share of the week: a heavy first day is heeded.
-    const seen = Math.min(WEEK, now - rows[0]![0] + WINDOW) / WEEK
-    const d7 = asked + stop * (1 - seen)
-    if (d7 > 0) aim = Math.min(aim, used + (Math.max(0, target - used) * (stop - week.p)) / ((d7 * days) / 7))
-  }
-  const five = rows.reduce((sum, x) => sum + x[1] - x[14], 0)
-  const k = each ?? (five >= 50 ? rows.reduce((sum, x) => sum + x[3], 0) / five : WEEKLY)
-  if (k > 0) aim = Math.min(aim, used + (stop - week.p) / (k * Math.min(1, (days * 24) / 5)))
-  return aim
-}
+const since = (rows: readonly Row[]) => rows.slice(rows.findLastIndex(x => (x[10] & (EARLY | FELL)) === EARLY) + 1)
 
 /** Plus or minus how much, for a forecast that expects `f` points more to be spent. */
 export function spread(all: readonly Row[], f: number): number {
   const off = since(all).filter(x => x[13] >= 1).map(x => Math.abs(x[12]) / x[13]).sort((a, b) => a - b)
   const q = off.length < 8 ? 0.25 : off[Math.ceil(off.length * 0.8) - 1]!
   return Math.sqrt(0.25 + (q * f) ** 2)
+}
+
+/** Hours of the calendar the pace of the week is taken from, and how few watched say nothing. */
+const DAY = 24
+const LITTLE = 5
+/** Points of the week an hour of the calendar, over the last 24 hours of the record with this window's own: the
+ * nights are in it. Null while little was watched. */
+export function weekPace(all: readonly Row[], win: Win): number | null {
+  const parts = [
+    ...since(all).map(x => [x[0] - WINDOW, Math.min(x[0], win.t), x[19] / 60, x[3]] as const),
+    [win.from, win.t, (win.t - win.from) / 60, win.ws] as const,
+  ]
+  const start = win.t - DAY * 60
+  let [hours, points, first] = [0, 0, win.t]
+  for (const [from, to, watched, spent] of parts) {
+    first = Math.min(first, from)
+    if (to <= start) continue
+    const share = to > from ? Math.min(1, (to - Math.max(from, start)) / (to - from)) : 1
+    hours += watched * share
+    points += spent * share
+  }
+  return hours < LITTLE ? null : points / Math.min(DAY, (win.t - first) / 60)
+}
+/** The minute the week comes to its stop at this pace, or null: not before its reset, there already, or not known. */
+export function weekEnd(rate: number | null, week: Reading | null, now: number, stop: number): number | null {
+  if (rate === null || rate <= 0 || week === null || now >= week.r || week.p >= stop) return null
+  const end = now + ((stop - week.p) / rate) * 60
+  return end < week.r ? end : null
 }

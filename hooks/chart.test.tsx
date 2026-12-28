@@ -25,7 +25,7 @@ describe('the drawing', () => {
   test('a week that is not over yet is not a reset', () => {
     expect(columns(hist, T + 5, w).match(/class="k/g)!.length).toBe(1)
   })
-  test('tells apart the windows Rubato did not steer', () => {
+  test('tells apart the windows Rubaduck did not steer', () => {
     expect(svg).toContain('class="w log"')
     expect(svg).toContain('class="w off"')
   })
@@ -45,8 +45,8 @@ test('in text: a line a window, the latest last, never wider than asked', () => 
 })
 
 const PANE = {
-  plugin: 'rubato', component: 'Pane', requestId: 'rubato-chart',
-  props: { title: 'Rubato', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
+  plugin: 'rubaduck', component: 'Pane', requestId: 'rubaduck-chart',
+  props: { title: 'Rubaduck', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
 } as const
 
 for (const held of [hist, undefined]) {
@@ -61,3 +61,12 @@ for (const held of [hist, undefined]) {
     }
   })
 }
+
+test('/rubaduck chart opens the pane that is drawn', async ($, on) => {
+  mock.clock(on)
+  mock.store(on, { hist })
+  const opened: string[] = []
+  on('ui.open', (_, e) => { opened.push(e.id); return { value: { isPlaced: true } } as never })
+  await $.command.run({ command: 'rubaduck', args: 'chart' } as never)
+  expect(opened).toEqual([PANE.requestId])
+})

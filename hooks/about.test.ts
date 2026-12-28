@@ -9,11 +9,11 @@ const T = 30_000_000
 const see = (p: number) => ({ five: { r: T + 300, p }, week: null, fresh: true })
 const crew = (more: Partial<Crew> = {}): Crew => ({ m: 1, n: 2, sessions: 1, by: [[10405, 1, 0], [30405, 0, 2]], stamp: [2000, 2001355, 4], ...more })
 /** The window after an hour of the given crews, closed. */
-function row(first: Crew, then: Crew = first, log?: [number, number, number, number][]): Row {
+function row(first: Crew, then: Crew = first): Row {
   let win = step(undefined, T, first, see(1)).win!
   for (let t = 5; t <= 60; t += 5) win = step(win, T + t, t < 30 ? first : then, see(1 + t / 5)).win!
   expect(isWin(JSON.parse(JSON.stringify(win)))).toBe(true)
-  return rowOf({ win, early: false }, 'log', log)
+  return rowOf({ win, early: false }, 'log')
 }
 
 describe('what a window was worked with', () => {
@@ -70,10 +70,8 @@ describe('what a window was worked with', () => {
     win = step(win, T + 5, plan(6), see(2)).win!
     expect(rowOf({ win, early: false }, 'log')[26]).toBe(2)
   })
-  test('minutes the computer held the work, out of those with commands to tell by', () => {
-    const at = T + 300 - WINDOW
+  test('the places of the two numbers of 0.2.0 stay, and say not known', () => {
     expect(row(crew()).slice(27, 29)).toEqual([-1, -1])
-    expect(row(crew(), crew(), [[at - 30, 3, 0.9, 5], [at, 3, 0.9, 5], [at + 30, 1.1, 0.9, 5]]).slice(27, 29)).toEqual([30, 60])
   })
   test('old rows are read beside new ones, and two years of them stay small', () => {
     const old = [T, 91, 100, 12.5, 2, 137, 14.87, 34.99, 7, 12, 7, 45.25, 0, 31.25, 12, 14, 14, 2, 1, 300, 14, 120] as Row
@@ -88,7 +86,7 @@ describe('what a window was worked with', () => {
     expect(h!.rows.length).toBeGreaterThan(8 * WEEK / WINDOW - 2)
     expect(h!.weeks.length).toBeGreaterThan(MAX_WEEKS - 10)
     expect(h!.resets.length).toBe(MAX_WEEKS)
-    // With the record of commands (14 KB) the file stays under 80 KB.
+    // With the record of commands (2 KB) the file stays under 80 KB.
     expect(JSON.stringify(h).length).toBeLessThan(64 * 1024)
   })
 })

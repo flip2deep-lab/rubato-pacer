@@ -1,1 +1,19 @@
-{ "modules": ["./register.tsx"] }
+{
+  "modules": [
+    "./register.tsx"
+  ],
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo `# <#` >/dev/null\ncase \"$AI_AGENT\" in\nclaude-code_2-1-*) p=\"${AI_AGENT#claude-code_2-1-}\"; p=\"${p%%[!0-9]*}\"; [ \"${p:-999}\" -ge 333 ] && exit 0 ;;\nclaude-code_2-0-* | claude-code_1-*) ;;\n*) exit 0 ;;\nesac\ncase \"$CLAUDE_PLUGIN_OPTION_LANGUAGE\" in\nru) m='Rubaduck выключен: нужен Claude Code 2.1.333 или новее, обновите.' ;;\nzh) m='Rubaduck 未启用：需要 Claude Code 2.1.333 或更高版本，请更新。' ;;\n*) m='Rubaduck is off: it needs Claude Code 2.1.333 or newer, please update.' ;;\nesac\nprintf '{\"systemMessage\":\"%s\"}\\n' \"$m\"\n#> > $null",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

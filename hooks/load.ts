@@ -1,30 +1,25 @@
-// Whether commands hold the work: waiting for them to end, or all of them crawling. Holds nobody.
+// Whether those at work wait for commands to end. Holds nobody.
 
-import { fnv, nums, r2 } from './shape'
+import { fnv, nums } from './shape'
 
 export const KINDS = 30
 /** Shorter ones tell nothing, seconds. */
 const SHORT = 5
-/** A kind is known after so many. */
-const KNOWN = 5
 /** Minutes looked back over. */
 export const SPAN = 30
-/** Half-hours kept: ten days round the clock, under 14 KB. */
-const KEPT = 480
 
-/** hash, usual seconds, times seen, share of lengths next to the usual one, minute last seen */
+/** Hash of a kind that has ended, what 0.2.0 reads (seconds, times seen, share), minute last seen. */
 export type Kind = [number, number, number, number, number]
-/** minute, times longer than usual, share of agent time in commands, commands; all sessions, by half hour */
-export type Mark = [number, number, number, number]
-export type Load = { k: Kind[]; log: Mark[] }
+/** `log` is empty: 0.2.0 kept its half hours there and refuses a record without it. */
+export type Load = { k: Kind[]; log: unknown }
 /** A command not yet back. `who`: the agent, '' the conversation. */
-export type Away = { t: number; kind: number; test: boolean; bg: boolean; who: string }
-export type Ran = { t: number; s: number; kind: number; x: number; test: boolean; who: string; bg?: boolean }
+/** `told`: seconds, of a command that is only sleeps. */
+export type Away = { t: number; kind: number; test: boolean; bg: boolean; who: string; told?: number }
+export type Ran = { t: number; s: number; kind: number; test: boolean; who: string; bg?: boolean }
 
 export function isLoad(x: unknown): x is Load {
   const o = x as Load
-  return typeof x === 'object' && x !== null && Array.isArray(o.k) && o.k.every(q => nums(q, 5)) &&
-    Array.isArray(o.log) && o.log.every(q => nums(q, 4))
+  return typeof x === 'object' && x !== null && Array.isArray(o.k) && o.k.every(q => nums(q, 5))
 }
 
 const SHELLS = /^(bash|sh|zsh|python[\d.]*|node|pwsh|powershell)$/
@@ -33,17 +28,40 @@ const base = (x: string) => x.replace(/^.*[/\\]/, '').replace(/['"]|\.exe$/g, ''
 /** Programs that only look at or move files: what they are told of is not what they run. */
 const VIEW = /^(ls|cat|grep|rg|find|git|rm|cp|mv|head|tail|sed|awk|wc|diff|less|vim|code|chmod|touch)$/
 const ENDLESS = /^(dev|serve|server|start|watch|up|preview|runserver|http\.server)($|[-_:.])/
+/** Runners whose flags may stand before what they run; a flag listed here takes the next word as its value. */
+const MVN = /^(-f|-pl|-P|-s|-T|--file|--projects|--activate-profiles|--settings|--threads)$/
+const RUNNERS = new Map([
+  ['npm', /^(-w|-C|--workspace|--prefix)$/], ['yarn', /^--cwd$/], ['pnpm', /^(-F|-C|--filter|--dir)$/], ['bun', /^(--cwd|--filter)$/],
+  ['make', /^(-C|-f|-I|-o|-W|--directory|--file)$/], ['mvn', MVN], ['mvnw', MVN],
+])
+/** The goal by which these run tests, though it is no name of a test. */
+const CHECK = new Map([['make', 'check'], ['mvn', 'verify'], ['mvnw', 'verify']])
+const WRAPPERS = ['nice', 'time', 'exec', 'env', 'sudo', 'command', 'setsid', 'nohup', 'timeout']
+
+/** The words of each command of a line, from the program on. */
+function parts(command: string): string[][] {
+  // A here-document is data: its body goes, the rest of its first line and what follows it stay. `<<<` is none.
+  return command.replace(/(?<!<)<<(?!<)-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)(?:\n[\s\S]*?\n[ \t]*\2(?=\n|$)|[\s\S]*$)/g, '$3').split(/&&|\|\||[;|\n]/).map(part => {
+    const all = part.trim().split(/\s+/).filter(x => x !== '')
+    while (all.length > 0 && (/^(\w+=|\d+$)/.test(all[0]!) || WRAPPERS.includes(all[0]!))) all.shift()
+    return all
+  })
+}
 
 /** Each command of a line: the program, then its script or subcommands, without paths, options or arguments. */
 function names(command: string): string[][] {
-  // A here-document is data: its body goes, the rest of its first line and what follows it stay.
-  return command.replace(/<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)(?:\n[\s\S]*?\n[ \t]*\2(?=\n|$)|[\s\S]*$)/g, '$3').split(/&&|\|\||[;|\n]/).flatMap(part => {
-    const all = part.trim().split(/\s+/).filter(x => x !== '')
-    while (all.length > 0 && (/^(\w+=|\d+$)/.test(all[0]!) || ['nice', 'time', 'exec', 'env', 'sudo', 'command', 'setsid', 'nohup', 'timeout'].includes(all[0]!))) all.shift()
+  return parts(command).flatMap(all => {
     const program = base(all[0] ?? '')
     if (program === '' || ['cd', '.', 'source', 'export', 'set', 'echo', 'true', 'mkdir'].includes(program)) return []
     const out = [program]
+    const flags = RUNNERS.get(program)
+    let value = false
     for (const word of all.slice(1)) {
+      if (flags) {
+        if (value || /^\d+$|^\w+=/.test(word)) { value = false; continue }
+        if (word === '--') break
+        if (word.startsWith('-')) { value = flags.test(word); continue }
+      }
       const shell = out.length === 1 && SHELLS.test(program)
       if (word === '-m' || (shell && word.startsWith('-') && word !== '-c')) continue
       if (shell && !word.startsWith('-')) out.push(base(word))
@@ -62,19 +80,36 @@ export function kindOf(command: string): number | undefined {
 }
 
 /** Whether it is named as tests are; `test -f` is not. */
-export const isTest = (command: string) => acts(command).some(x => x.some((w, i) => (i > 0 || w !== 'test') && TEST.test(w)))
+export const isTest = (command: string) =>
+  acts(command).some(x => x.some((w, i) => ((i > 0 || w !== 'test') && TEST.test(w)) || (i > 0 && CHECK.get(x[0]!) === w)))
 const acts = (command: string) => names(command).filter(x => !VIEW.test(x[0]!))
 /** A server or a watcher: it ends when told to, so nobody waits for it. What is named a test is none, unless it
  * watches; `node server.test.js` is a test. */
 export function endless(command: string): boolean {
-  if (/(^|\s)--(watch|serve)($|[\s=])|\btail\s+(-\w*f|--follow)/.test(command)) return true
+  if (/(^|\s)--(watch|serve)($|[\s=])|\btsc\s(.*\s)?-w($|\s)|\btail\s+(-\w*f|--follow)/.test(command)) return true
   const all = acts(command)
-  return all.some(x => x.some(w => /(^|[-_:])watch($|[-_:.])/.test(w))) ||
+  // A script file named as a test of watching is a test.
+  return all.some(x => x.some(w => /(^|[-_:])watch($|[-_:.])/.test(w) && !/(watch[-_.](tests?|spec)|(tests?|spec)[-_.]watch)\.\w+$/.test(w))) ||
     (!isTest(command) && all.some(x => x.slice(1).some(w => ENDLESS.test(w))))
 }
 
 /** A command this long is waited for, seconds. */
 const LONG = 60
+const UNIT: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400 }
+/** Seconds a line was told to sleep, if nothing but sleeping and looking is in it, else 0. */
+export function slept(command: string): number {
+  if (acts(command).some(x => x[0] !== 'sleep')) return 0
+  let all = 0
+  for (const [program, ...args] of parts(command)) {
+    if (base(program ?? '') !== 'sleep') continue
+    for (const arg of args) {
+      const [, n, unit = 's'] = /^(\d+(?:\.\d+)?)([smhd])?$/.exec(arg) ?? []
+      if (n === undefined) break
+      all += Number(n) * UNIT[unit]!
+    }
+  }
+  return all
+}
 /** Minutes one command runs before it is waited for, and minutes after which a wait is over. */
 const NOW = 3
 const OVER = 6
@@ -93,9 +128,9 @@ function covered(spans: readonly [number, number][], now: number): number {
 const span = (x: Ran): [number, number] => [x.t - x.s / 60, x.t]
 
 /** Whether one at work waits for commands: one has run a few minutes, or half of the last half hour went in long
- * ones. Of those in the background, only tests and kinds that have ended before: a server never ends. */
+ * ones. Of those in the background, only tests, long sleeps and kinds that have ended before: a server never ends. */
 export function waits(ran: readonly Ran[], away: Iterable<Away>, kinds: readonly Kind[], now: number): Wait | null {
-  const running = [...away].filter(a => (!a.bg || a.test || kinds.some(k => k[0] === a.kind)) && now - a.t >= 1)
+  const running = [...away].filter(a => (!a.bg || a.test || (a.told ?? 0) >= LONG || kinds.some(k => k[0] === a.kind)) && now - a.t >= 1)
   const all = [
     ...ran.filter(x => x.s >= LONG).map(x => ({ at: span(x), test: x.test })),
     ...running.map(a => ({ at: [a.t, now] as [number, number], test: a.test })),
@@ -106,52 +141,22 @@ export function waits(ran: readonly Ran[], away: Iterable<Away>, kinds: readonly
   return covered(all.filter(x => x.test).map(x => x.at), now) * 2 >= share ? 'tests' : 'long'
 }
 
-/** A command against the usual length of its kind; 0 when that is not known or tells nothing. */
-export function against(kinds: readonly Kind[], kind: number, s: number): number {
-  const k = kinds.find(x => x[0] === kind)
-  // Half of them within 3 % of one length: a wait with a ceiling, which hides a slow computer.
-  return k === undefined || k[2] < KNOWN || k[3] >= 0.5 ? 0 : s / k[1]
-}
-
-/** Moves the usual length towards the median. */
-export function teach(kinds: readonly Kind[], kind: number, s: number, now: number): Kind[] {
-  const old = kinds.find(x => x[0] === kind)
-  const rest = kinds.filter(x => x !== old)
-  if (old === undefined) return [...rest.sort((a, b) => b[4] - a[4]).slice(0, KINDS - 1), [kind, r1(s), 1, 0, Math.round(now)]]
-  const n = Math.min(old[2] + 1, 20)
-  const off = Math.log(s / old[1])
-  const near = old[3] + ((Math.abs(off) < 0.03 ? 1 : 0) - old[3]) / n
-  const usual = old[1] * Math.exp(Math.sign(off) * Math.min(Math.abs(off), 1 / n))
-  return [...rest, [kind, r1(usual), old[2] + 1, r2(near), Math.round(now)]]
-}
-const r1 = (x: number) => Math.round(x * 10) / 10
-
-type Told = { slow: number; stand: number; of: number }
-/** The last half hour; undefined with too little to go by. `stand`: the share of it that commands took. */
-export function sum(ran: readonly Ran[], now: number): Told | undefined {
-  const late = ran.filter(x => now - x.t < SPAN)
-  const told = late.filter(x => x.x > 0).slice(-5)
-  if (told.length < 3 || new Set(told.map(x => x.kind)).size < 2) return undefined
-  const mid = told.map(x => x.x).sort((a, b) => a - b)
-  return { slow: r2(mid[mid.length >> 1]!), stand: r2(covered(late.map(span), now) / SPAN), of: told.length }
+/** Minutes an agent's command left in the background is waited for when no end of it is told: a minute over what it
+ * was told to sleep; else twice what its kind took before, not under ten minutes; else half an hour. Chosen by the
+ * project. */
+export function life(told: number, kind: number, kinds: readonly Kind[]): number {
+  const usual = kinds.find(x => x[0] === kind)?.[1]
+  return told > 0 ? told / 60 + 1 : usual === undefined ? SPAN : Math.min(360, Math.max(10, usual / 30))
 }
 
 export const worth = (s: number) => s >= SHORT
-/** While commands crawl, crawling is not to be learned as usual. */
-export const strained = (x: Told | undefined) => x !== undefined && x.slow >= 2 && x.stand >= 0.6
-/** Adds a half hour, averaged with another session's of the same one. */
-export function note(log: readonly Mark[], now: number, x: Told): Mark[] {
-  const at = Math.floor(now / SPAN) * SPAN
-  const old = log.find(q => q[0] === at)
-  const of = x.of + (old?.[3] ?? 0)
-  const mean = (a: number, b: number) => r2((a * x.of + b * (of - x.of)) / of)
-  return [...log.filter(q => q !== old), [at, mean(x.slow, old?.[1] ?? 0), mean(x.stand, old?.[2] ?? 0), of] as Mark]
-    .sort((a, b) => a[0] - b[0]).slice(-KEPT)
+/** Remembers that this kind ends; the kinds seen last are kept. */
+export function met(kinds: readonly Kind[], kind: number, s: number, now: number): Kind[] {
+  const old = kinds.find(x => x[0] === kind)
+  const rest = kinds.filter(x => x !== old).sort((a, b) => b[4] - a[4]).slice(0, KINDS - 1)
+  const [, usual, times, near] = old ?? [kind, Math.round(s * 10) / 10, 1, 0]
+  return [...rest, [kind, usual, times, near, Math.round(now)]]
 }
-/** Still away at twice the usual length. */
-export const stuck = (away: Iterable<Away>, kinds: readonly Kind[], now: number): Ran[] =>
-  [...away].map(a => ({ t: now, s: (now - a.t) * 60, kind: a.kind, x: against(kinds, a.kind, (now - a.t) * 60), test: a.test, who: a.who }))
-    .filter(x => x.x >= 2)
 /** Which background task a notification speaks of, and whether it went well. */
 export function ended(text: string): { id: string; ok: boolean } | undefined {
   const id = /<task-id>([\w-]+)<\/task-id>/.exec(text)?.[1]

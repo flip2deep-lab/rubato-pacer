@@ -1,150 +1,175 @@
-# Rubato
+<h1 align="center">Rubaduck</h1>
 
-> **Test version, 0.2.0.** Rubato is early and experimental, and it is not yet proven that it helps. After installation it only records. Try it in `log` first, and use `auto` only if you accept that it may start turns of its own.
+<p align="center"><b>Keeps Claude Code’s background agents within your five-hour limit.</b><br>
+See how many agents still fit, let the rest wait in a queue, and watch them work as ducks.</p>
 
-A plugin for Claude Code that paces background agents, so that the five-hour usage limit is neither exhausted early nor left unused.
-It learns what an hour of work costs you, tells how many agents fit until the reset and, if you ask it to, queues the rest.
-After installation it only records. It advises or holds agents only after you choose so.
+<p align="center">
+<img alt="version 0.3.0, test version" src="https://img.shields.io/badge/version-0.3.0%20test-blue">
+<a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-green"></a>
+<img alt="Claude Code 2.1.333 or newer" src="https://img.shields.io/badge/Claude%20Code-2.1.333%2B-orange">
+</p>
 
-## New in 0.2
+<p align="center"><a href="#install">Install</a> · <a href="#three-modes">Modes</a> · <a href="#how-far-it-is-proven">Test results</a> · <a href="docs/how-it-works.md">How it works</a> · <a href="docs/faq.md">FAQ</a> · <a href="CHANGELOG.md">Changelog</a></p>
 
-- **It sees when tests hold the work.** While everything at work waits for tests or other long commands, Rubato says that more agents won’t help and advises none.
-- **It counts the weekly limit from the first day.** A heavy start of the week lowers the goal, even before Rubato has seen a whole week.
-- **A short status line:** `39% → 45% at reset · 7 agents`.
-- **A script can read the advice** from the store file, at no cost to the model.
+<p align="center"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/ducks-dark.svg">
+  <img alt="A drawing of the prompt with the ducks standing on it and the line below it: 40% used, 85% at the reset, 2 agents here, 4 in all, 3 sessions" src="docs/ducks-light.svg" width="640">
+</picture></p>
 
-Also a `/rubato report`, a `≈` on every number Rubato counted itself, and plans without a five-hour limit are told so. Live use of it is still short, see [how far it is proven](#how-far-it-is-proven). The full list is in the [changelog](CHANGELOG.md).
+> [!NOTE]
+> **This is a test version.** It is built to work as described here, and its tests pass. `auto` has not been checked against real use yet. That is why Rubaduck starts in `log`: until you choose more, it only records and holds nobody.
 
 ## Why
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/windows-dark.svg">
-  <img alt="Ten five-hour windows in a row, percent of the limit used at the reset: 40, 84, 60, 52, 50, 62, 68 against a goal of 92, then 76, 55, 52 against goals lowered by the weekly limit to 43, 31 and 23; none ran out" src="docs/windows-light.svg" width="760">
-</picture>
+Start many agents, and the five-hour limit may run out in the middle of a task. Start few, and the window may end half used. Rubaduck learns what an hour of your agents costs and tells how many still fit until the reset. In `auto` it also holds the ones that do not fit and starts them later.
 
-These are real windows of one person’s account, as Rubato recorded them: 1–6 with 0.1, 7 partly with 0.1.3 and partly with 0.2.0 (the update came inside it), 8–10 with 0.2.0. Windows 1 and 2 were in `log`, 3 changed mode inside, 4–10 were in `manual`. No agent was queued in any of them.
+It is for people with a Claude plan that has a five-hour limit, such as Pro or Max, whose Claude Code runs background agents.
 
-- **Windows 1–7 show the problem Rubato is for:** limit left unused. Why it stayed unused is mostly not recorded. They do not show a benefit of Rubato.
-- **Windows 8–10 show no benefit either.** The weekly limit had lowered their goal to 43%, 31% and 23%. `manual` only advises. The person knowingly chose to go by the five-hour limit alone for the time being instead of running fewer agents for the week’s sake, and these windows ended 24 to 33 points above the goal.
+## What you get
 
-The modes and versions here are not a comparison. A comparison with and without Rubato comes later, see the [roadmap](ROADMAP.md).
+- **A line that is always there:** `here 2 · all 4 · sessions 3`, the agents in this session and in all, and the open sessions. In `manual` and `auto` it begins with the limit, used now and forecast at the reset: `40% → 85% at reset`.
+- **Advice with its reason:** how many more agents fit, or why to add none.
+- **A queue in `auto`:** a new background agent that does not fit waits. Rubaduck starts it later, unchanged.
+- **A word before the limit:** in `auto`, Claude is asked to save the work when the forecast says the limit will run out.
+- **A date for the week:** when the weekly limit would be reached at the pace of the last day.
+- **Ducks:** each session is a duck with a band on its wing, and its agents stand beside it. In the desktop app they stand on the edge of the prompt; a terminal shows text only.
 
-## What `/rubato` shows
-
-Real output of the plugin in `auto`, taken from its test bench (the numbers are made up):
-
-```
-Rubato: auto
-Five-hour window: 40% used, resets in 3 h 00 min
-Week: 30% used
-At this pace: ≈88% ± 12 at the reset (goal 92%)
-Agents running: 1 here, 1 in all sessions seen (1)
-Agents that fit now: ≈1
-Waiting: 3
-  1. review the parser (for 0 min)
-  2. write tests for the loader (for 0 min)
-  3. update the docs (for 0 min)
-Last window: 84% used at the reset. History: /rubato report
-Turns Rubato itself started in this window: 0
-```
-
-`≈` marks what Rubato counted itself. A percent without it is the one Claude Code reported; a five-hour percent older than 5 minutes says its age.
+`≈` marks what Rubaduck estimated itself.
 
 ## Install
 
-Two commands, the catalog and then the plugin. Claude Code 2.1.333 or later is needed (for the `session.state` event).
+You need Claude Code **2.1.333 or newer**. Copy `<owner>/<repo>` from the address of this page:
 
 ```
-claude plugin marketplace add <address of this repository>
-claude plugin install rubato@rubato
+/plugin install rubaduck --marketplace <owner>/<repo>
 ```
 
-To remove it: close the other sessions (an open one would write again), `/rubato forget` in the last one, then `claude plugin uninstall rubato@rubato` and `claude plugin marketplace remove rubato`. A copy of the code stays in the plugin cache of Claude Code.
+In a terminal: `claude plugin install rubaduck --marketplace <owner>/<repo>`.
+
+Then start a new session. Rubaduck speaks English; for Russian or Chinese add `--config language=ru` or `--config language=zh` to the terminal command. On an older Claude Code the plugin stays off and one line asks you to update.
+
+Coming from Rubato, the earlier name of this plugin? Remove it first with `claude plugin uninstall rubato@rubato`, because two copies would both pace. Its record is not carried over: Rubaduck learns anew.
+
+## The first minute
+
+Start a new session. Rubaduck is in `log` mode: it records and holds nobody, and it starts no model turn. The line at the bottom reads `here 0 · all 0 · sessions 1`. Type `/rubaduck`:
+
+```
+Rubaduck: log (records only)
+Five-hour window: 4% used, resets in 5 h 00 min
+Week: 30% used
+Learning what work costs here: no advice until ten points of a window are spent under watch.
+Agents: here 0 · all 0 · sessions 1
+Auto will be offered after 3 more windows with a good forecast.
+```
+
+Before the first answer of the session Claude Code reports no usage, and `/rubaduck` says so.
 
 ## Three modes
 
-| Mode | What Rubato does | Model turns it starts |
+| Mode | What Rubaduck does | Model turns it starts |
 |---|---|---|
-| `/rubato log` | records only (the first mode). Once it knows what work costs, `/rubato` says that `manual` will start advising | none |
-| `/rubato manual` | advises, holds nobody | none |
-| `/rubato auto` | queues new background agents that do not fit, starts them when they do | a few, see below |
+| `/rubaduck log` | records only (the first mode) | none |
+| `/rubaduck manual` | advises, holds nobody | none |
+| `/rubaduck auto` | queues new background agents that do not fit, starts them when they do | a few; they spend the limit |
 
-Other commands:
+One mode holds for all sessions of one settings folder. `/rubaduck` in `auto`, from the test bench (made-up numbers):
+
+```
+Rubaduck: auto
+Five-hour window: 40% used, resets in 2 h 56 min
+Week: 30% used
+At this pace: ≈85% ± 11 at the reset (goal 92%)
+Agents: here 1 · all 1 · sessions 1
+Agents that fit now: ≈1
+Add no agents: ≈85% at the reset, one more would pass the goal of 92%
+Waiting: 3
+  1. review the parser (for 1 min)
+  2. write tests for the loader (for 1 min)
+  3. update the docs (for 1 min)
+Turns Rubaduck itself started in this window: 0
+```
+
+`auto` is offered, with a button above the prompt, once the forecasts held for 3 windows. You can also turn it on yourself. It goes back to `log` by itself when something goes wrong, and says why: see [troubleshooting](docs/troubleshooting.md#back-to-log).
+
+**What waits and what does not.** Only new background agents of the conversation wait. Agents in the foreground, forks, remote agents, agents with a name, agents resumed by a message, agents started by other agents, workflows or plugins, and runs with `claude -p` are never held. The queue lives in its session: closing the session loses it, and you are told.
+
+**Running agents.** Rubaduck does not stop an agent itself. Near the limit, `auto` asks Claude to save the work and to stop agents that will not finish in time.
+
+Claude Code itself (since 2.1.234) can continue a session after the limit resets. That is not a feature of this plugin.
+
+## Commands
 
 | Command | What it does |
 |---|---|
-| `/rubato` | what is used, how many agents run, what waits |
-| `/rubato report` | the record so far: windows by mode, what was left, how far the forecast was off, what the queue did, agent-hours by model |
-| `/rubato pause [minutes]`, `run N`, `drop N` | let everything go for a while; start or remove one queued agent |
-| `/rubato plan <file>`, `plan off` | name the plan you agreed to, for this session; let it go |
-| `/rubato chart` | what was left at each reset |
-| `/rubato forget` | erases everything Rubato has stored |
+| `/rubaduck` | what is used, how many agents run, what waits |
+| `/rubaduck report` | the record so far: windows by mode, forecast error, what the queue did |
+| `/rubaduck pause [minutes]` | let the queue go and hold nobody for a while (60 minutes if not said) |
+| `/rubaduck run N`, `/rubaduck drop N` | start or remove one queued agent |
+| `/rubaduck plan <file>`, `/rubaduck plan off` | name the task list you agreed to, to be reminded of it; let it go |
+| `/rubaduck chart` | what was left at each reset |
+| `/rubaduck room on` or `off` | the ducks over the prompt; with `off` the desktop app has them in the bottom line |
+| `/rubaduck share [file]` | numbers only, to attach to a report; nothing is sent |
+| `/rubaduck forget` | erase what Rubaduck has stored |
 
-The mode is one for all sessions that share a settings folder. In `auto` the ceiling on agents (5 unless you change it) and the weekly stop (98%) hold for the agents Rubato queues from the first minute; the five-hour limit is taken into account once ten points of a window were spent while Rubato watched. The queue lives in its session: closing the session loses it.
+A used up five-hour limit holds the queue till its reset against all but `run`.
 
-**`auto` can start turns of its own**, which spend the limit: when a queued agent could not be started or waited over an hour. Near 95% it also asks Claude, inside the running turn, to save the work. `/rubato` shows how many turns it started. `log` and `manual` start none.
-
-The status line reads like `39% → 45% at reset · 7 agents`: used now, the forecast and the agents at work in all sessions, always in English. The spread and the reasons are in `/rubato`.
-
-**The ceiling counts for advice too.** In `manual` Rubato never advises more agents than the ceiling (5 at first). With six at work it says to start no new ones even when the forecast is well below the goal, and 0.2.0 does not say that the ceiling is the reason. If you want more at once, raise it in `settings.json`: `"pluginConfigs": { "rubato@rubato": { "options": { "agents": 7 } } }`.
-
-**Waiting for tests or other long commands.** Rubato says `waiting for tests; more agents won’t help` (or `long commands`), and advises no agent, only when 100 % of those at work (every conversation and agent, in every session) wait for a command: while even one of them does anything else, the advice about agents stays as it was. One waits when its Bash or PowerShell command has run for 3 minutes, or commands of a minute and longer took half of the last half hour; time at a permission question does not count. "Tests" are commands whose program, script or subcommand says so (`npm test`, `pytest`, `run-tests.sh`). A background command of the conversation counts while it runs only if the conversation has no turn going and it is such a test or its kind has ended before; an agent's counts for as long as the agent stands waiting after it (its end is not told to Rubato), from the first minute. Servers and watchers (`npm run dev`, `docker compose up`, `--watch`, `tail -f`) never count. These thresholds are chosen by the project, not measured.
-
-In `manual` and `auto` room for an agent is not always advice to start one: none is advised within 40 minutes of the reset, while at least two agents, and no fewer than are at work, wait for background work of their own or an approval, or (named in `manual` only) while commands crawl and take most of the time. An agent listed as running while the percent stands still is pointed out as possibly stuck. For a window that ended short of its goal `/rubato report` lists what was seen; whether there was work to give more agents, Rubato cannot tell.
-
-With a plan named, `manual` and `auto` remind you when there is room, no agent of this session works or waits, more than 40 minutes are left to the reset and the plan has open tasks (`- [ ]`): after five minutes of that, at most once in 30 minutes, and not again until the open count or the five-hour window changes. When the list of tasks itself changes (marks do not count), Rubato asks you to name the plan again. It stays silent while the session waits for your answer. After a five-hour reset, before any new reading, it reminds once and says so. In `manual` nothing goes to Claude. In `auto`, if a turn is running, Claude gets the reminder inside it; sent in the last step of a turn, it may begin the next one, which `/rubato` counts among the turns Rubato started.
-
-`/rubato report` averages only windows that say something: not closed early, somebody at work in the last hour, the last number fresh, watched at least 240 minutes. A mode with fewer than three such windows gets no averages. A difference between modes does not show that the mode made it.
-
-## What it sees and what it does not
-
-| Sees | Does not see |
-|---|---|
-| the five-hour and weekly percent and their reset times, as Claude Code reports them | what a single agent or conversation costs, tokens, money |
-| agents of this session and their status; agents of workflows | agents of sessions that do not run Rubato, and work on other computers |
-| how many conversations and agents work in other sessions that share the settings folder | whether they wait for you, or for each other |
-| how long Bash commands took, and which run now (not the background commands of agents) | whether there is more permitted work to hand out |
-| open tasks of the plan you named | which account a session belongs to |
-
-## Without a five-hour limit
-
-Where Claude Code reports a weekly limit and never a five-hour one, `/rubato` says in one line that Rubato is not used on this plan, advises nothing and holds nobody. One exception: once the week is spent (98%), `auto` holds new agents as on any plan, because between two five-hour windows the two look the same. Before any reading it says only that there is none yet.
-
-## What it reads and stores
-
-- **Bash and PowerShell calls are timed.** Rubato does not change the call or its result; it reads the command, when it started and when it ended, to learn how the computer keeps up and whether the session waits.
-- **For a script of yours**, `manual` and `auto` keep the key `say` in the store file (`plugins/store/rubato_*.json` in the settings folder), at no cost to the model: `t` (minutes since 1970, when written), `till` (stale after this minute, `t` + 15), `week` (the weekly reset: tells accounts apart), `mode`, `reset` (minutes), `used` and `end` (percent, `end` is the forecast), `agents`, `can` (agents that fit), `advice` (`more`, `fewer`, `fine`, `unknown`, `tests`, `long`, `late`, `slow`, `stands`, `hung`) and `line` (the status line). Unknown values are `null`; switching to `log` removes the key. This prints the line, and nothing once it is stale:
-
-  ```
-  python3 -c 'import json,glob,os,time;[print(s["line"]) for f in glob.glob(os.path.expanduser(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude")+"/plugins/store/rubato_*.json") for s in [json.load(open(f)).get("say")] if s and s.get("till",0)>time.time()/60]'
-  ```
-- The notices of finished background tasks are read for their number and outcome, passed on unchanged and not stored.
-- Of a command only a short hash of its kind (program with subcommand or script name) and its usual duration are stored. The hash is not salted: somebody who has the file can guess common commands, such as `npm test`, from a word list.
-- The plan file you name with `/rubato plan` is read to count its tasks. Its absolute path, a number standing for the list of tasks and the time of the last reminder are kept in the session's memory only, not in the file below; in `auto` the reminder to Claude names the path.
-- With each window are kept, as numbers: the model codes (family and version, never another name) with their hours, the versions of Rubato and Claude Code, the system, whether the named plan had open tasks and how many were closed, and the minutes commands crawled. While a window is open it also holds, for a named plan, the number standing for its list and the open counts.
-- Everything else stored is numbers and random session marks. No prompts, paths, names or accounts. Nothing is sent anywhere.
-- One file in the settings folder of Claude Code, meant to stay under 80 KB (in the tests: under 64 KB of windows and weeks after two years round the clock with four models, plus up to 14 KB of command timings). A value Rubato cannot read is set aside there, not deleted.
-
-## Known limits
-
-- The percentage Claude Code reports may lag behind the work. Rubato does not correct for it.
-- Agents already running are never stopped, so a window can end above the goal.
-- Never held, so they can go over the ceiling: agents in the foreground, forks, remote agents, agents with a name, agents of workflows, of other agents and of other plugins, any run with `claude -p`, and what you let go with `run` or `pause`.
-- Two accounts on one computer share the record. Windows are told apart by their weekly reset; where neither account has one, they cannot be.
+Settings (`claude plugin configure rubaduck@rubaduck` lists them): goal at the reset, 92% (50 to 99); most agents at once, 5 (0 to 64); weekly stop, 98%; language, `en`, `ru` or `zh`.
 
 ## How far it is proven
 
-| | |
+| What | State |
 |---|---|
-| Tried live, with a small probe plugin before Rubato was written | the limits reach a plugin; a refused `Agent` call is not repeated by Claude; the queued call starts later and its report comes back to the same conversation; the end of a background command is seen |
-| Tried live with Rubato 0.1 | recording in `log` and advice in `manual`, a little over a day, desktop app on Linux. Claude Code 2.1.330 installed the plugin but did not run `/rubato` |
-| Seen live with Rubato 0.2.0, in `manual` (desktop app, Linux) | the update from 0.1.3 kept the mode and the record; the short status line, the forecast and the advice for a script were written with six agents at work; three whole windows were recorded after the one the update came in |
-| Prices checked on those three windows | Rubato’s prices an hour before the reset, applied to the hours then worked, missed the percent at the reset by 3.4, 3.6 and 0.7 points. The forecast on screen has to guess those hours too, so this does not show how far it is off |
-| Tests only (Claude Code 2.1.355, on a test bench, Linux) | the rest of what is new in 0.2.0, `auto`, the queue, plans without a five-hour limit |
-| Not verified | whether the forecasts it shows hold; 0.2.0 over whole windows in `log` or `auto`; `auto` in live use; that the pacing or its advice is of use; Windows and macOS; the chart panel on screen; what a plan without a five-hour limit really reports |
+| Tests | all 667 pass on Claude Code 2.1.333 and 2.1.358, Linux |
+| Simulated windows | 2,400, results below |
+| `log` and `manual` | used live in the earlier versions, on Linux |
+| `auto`, compared with real windows | **not yet** |
+| Windows and macOS | **not tried yet** |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/simulated-dark.svg">
+  <img alt="Simulated five-hour windows, 600 for each of three settings: percent of the limit used at the reset. The numbers are in the table below" src="docs/simulated-light.svg" width="872">
+</picture>
+
+The plugin’s own code ran against made-up work, with the reported percent some minutes behind the real one:
+
+| Goal, most agents, delay | Ended −7 to +3 points from the goal | Middle result | Limit ran out |
+|---|---|---|---|
+| 50%, 5 agents, 5 min | 95% of windows | 51% | 0 of 600 |
+| 92%, 7 agents, 5 min | 85% | 93% | 0 of 600 |
+| 92%, 5 agents, 5 min (default settings) | 32% | 80% | 0 of 600 |
+| 92%, 7 agents, 10 min | 44% | 95% | 1 of 600 |
+
+- With the default settings, five agents were often too few to reach the goal. The ceiling comes first; raise it if you want more.
+- The queue can hold only what goes through it. With nine agents always at work past the queue, the limit ran out in 299 of 301 windows. In 298 of those, Claude was asked to save the work at least 25 minutes before.
+- Real work differs from made-up work. More on the method: [tests](docs/tests.md).
+
+## What it cannot do
+
+- It does not know the cost of a single agent or conversation, in tokens or money. It learns an average price of an hour of work.
+- Agents of a session without the plugin are not seen. The session itself is counted as `unseen`.
+- Sessions of another settings folder and work on other computers are not counted.
+- The percent comes from Claude Code and may lag. Running agents can take a window above the goal.
+- If Claude Code stops answering while Rubaduck starts a queued agent, the queue stands still until Claude Code is restarted. A fix is next on the [roadmap](ROADMAP.md).
+
+## Turn it off, remove it
+
+- Hold nobody: `/rubaduck log`. Switch the plugin off: `claude plugin disable rubaduck@rubaduck`.
+- Remove it: close the other sessions, because an open one would write again, type `/rubaduck forget` in the last one, then
+
+```
+claude plugin uninstall rubaduck@rubaduck
+claude plugin marketplace remove rubaduck
+```
+
+A copy of the code stays in the plugin cache of Claude Code.
+
+## Your data
+
+Everything stays on your computer, in the settings folder of Claude Code. The plugin makes no network requests of its own. It stores numbers and random session marks: no prompts, task texts, paths, names or accounts. What it reads and keeps is listed in [privacy](docs/privacy.md).
 
 ## Tell us
 
-Tests are what this version is for. Please open an issue with what you expected, what happened, the version of Claude Code and your system. Leave out prompts, paths and names.
+Please open an issue: what you expected, what happened, your Claude Code version and system. To share your numbers, run `/rubaduck share` and use the "Share your log" form. Leave out prompts, paths and names.
 
-[Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
+[Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE)

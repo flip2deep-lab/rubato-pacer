@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
-import { crawling, flat, holdBack, hung, shortfall } from './why'
+import type { Known, Verdict } from './judge'
+import { counsel, flat, holdBack, hung, isWeekNear, rung, shortfall, steps } from './why'
 import { step } from './journal'
 import { EARLY, QUIET } from './shape'
 import type { Row, Win } from './shape'
@@ -8,37 +9,19 @@ const T = 30_000_000
 
 describe('room, and still no new agent', () => {
   test('near the reset a new one would only read its task', () => {
-    expect(holdBack(41 / 60, 1, 0, false)).toBe(null)
-    expect(holdBack(40 / 60, 1, 0, false)).toBe('late')
-    expect(holdBack(10 / 60, 0, 0, false)).toBe('late')
+    expect(holdBack(41 / 60, 1, 0)).toBe(null)
+    expect(holdBack(40 / 60, 1, 0)).toBe('late')
+    expect(holdBack(10 / 60, 0, 0)).toBe('late')
   })
-  test('commands that crawl, or agents that wait for their own work', () => {
-    expect(holdBack(3, 1, 0, true)).toBe('slow')
-    expect(holdBack(3, 2, 2, false)).toBe('stands')
-    expect(holdBack(3, 0, 2, false)).toBe('stands')
+  test('while agents wait for their own work', () => {
+    expect(holdBack(3, 2, 2)).toBe('stands')
+    expect(holdBack(3, 0, 2)).toBe('stands')
     // One alone is no queue either.
-    expect(holdBack(3, 0, 1, false)).toBe(null)
-    expect(holdBack(3, 1, 1, false)).toBe(null)
+    expect(holdBack(3, 0, 1)).toBe(null)
+    expect(holdBack(3, 1, 1)).toBe(null)
     // One waiting among many at work is no queue.
-    expect(holdBack(3, 4, 1, false)).toBe(null)
-    expect(holdBack(3, 0, 0, false)).toBe(null)
-  })
-  test('crawling is the last half hour marked so, and not an old one', () => {
-    expect(crawling([[T - 30, 2, 0.6, 5]], T)).toBe(true)
-    expect(crawling([[T - 90, 2, 0.6, 5]], T)).toBe(false)
-    expect(crawling([[T - 60, 3, 0.9, 5], [T - 30, 1.2, 0.9, 5]], T)).toBe(false)
-    expect(crawling([[T - 30, 3, 0.2, 5]], T)).toBe(false)
-    expect(crawling(undefined, T)).toBe(false)
-  })
-  test('and lasts until it falls clearly: under 1.5 times, or under half of the agents standing', () => {
-    const after = (slow: number, stand: number, gap = 30) => crawling([[T - 30 - gap, 2, 0.6, 5], [T - 30, slow, stand, 5]], T)
-    expect(after(1.5, 0.5)).toBe(true)
-    expect(after(1.4, 0.9)).toBe(false)
-    expect(after(3, 0.4)).toBe(false)
-    // Hours apart, one half hour says nothing of the other.
-    expect(after(1.7, 0.55, 600)).toBe(false)
-    // Without a start there is nothing to last.
-    expect(crawling([[T - 30, 1.7, 0.55, 5]], T)).toBe(false)
+    expect(holdBack(3, 4, 1)).toBe(null)
+    expect(holdBack(3, 0, 0)).toBe(null)
   })
 })
 
@@ -81,14 +64,82 @@ describe('why a window ended short', () => {
     return x
   }
   test('only what was recorded is told', () => {
-    expect(shortfall(row(64), undefined)).toEqual({ short: 28, watched: 300, cap: 0, crawled: 0, quiet: false, agents: 2, top: 3 })
-    const log: [number, number, number, number][] = [[r - 330, 3, 0.9, 4], [r - 90, 3, 0.9, 4], [r - 60, 3, 0.9, 4], [r - 30, 1, 0.9, 4], [r, 3, 0.9, 4]]
-    expect(shortfall(row(64, { 10: QUIET, 21: 45, 19: 200 }), log)).toEqual({ short: 28, watched: 200, cap: 45, crawled: 2, quiet: true, agents: 3, top: 3 })
+    expect(shortfall(row(64))).toEqual({ short: 28, watched: 300, cap: 0, quiet: false, agents: 2, top: 3 })
+    expect(shortfall(row(64, { 10: QUIET, 21: 45, 19: 200 }))).toEqual({ short: 28, watched: 200, cap: 45, quiet: true, agents: 3, top: 3 })
   })
   test('nothing for a window near its goal, closed early, or without a goal', () => {
-    expect(shortfall(row(88), undefined)).toBe(undefined)
-    expect(shortfall(row(10, { 10: EARLY }), undefined)).toBe(undefined)
-    expect(shortfall(row(10, { 11: 0 }), undefined)).toBe(undefined)
-    expect(shortfall(row(100), undefined)).toBe(undefined)
+    expect(shortfall(row(88))).toBe(undefined)
+    expect(shortfall(row(10, { 10: EARLY }))).toBe(undefined)
+    expect(shortfall(row(10, { 11: 0 }))).toBe(undefined)
+    expect(shortfall(row(100))).toBe(undefined)
+  })
+})
+
+/** Two hours before the reset at 40 %: 5 an hour of talk, 5 an agent; what fits is given. */
+const says = (can: number, more: Partial<Known> = {}): Known =>
+  ({ know: true, can, fits: can, goal: 92, used: 40, talk: 5, each: 5, end: 0, sure: 1, left: 2, full: 1, by: 'goal', ...more })
+
+describe('what to do about agents, line by line of the plan', () => {
+  test('nothing to go by: no advice', () => {
+    for (const why of ['nothing', 'learning', 'old'] as const) expect(counsel({ know: false, why }, 3, 5, 'tests')).toEqual({ act: 'none', by: why })
+  })
+  test('a goal reached holds, and is named, with no prices or an old number', () => {
+    for (const why of ['learning', 'old'] as const) expect(counsel({ know: false, why }, 0, 5, null, true)).toEqual({ act: 'hold', by: 'goal' })
+    expect(counsel(says(0, { by: 'week', goal: 0 }), 0, 5, null, true)).toEqual({ act: 'hold', by: 'week' })
+  })
+  test('the week at its stop', () => {
+    expect(counsel(says(0, { by: 'week', goal: 0 }), 4, 5, null)).toEqual({ act: 'hold', by: 'week' })
+  })
+  test('one too many, when the forecast is over the goal by more than three', () => {
+    // 40 + 2 * (5 + 5 n) is 100 with five agents and 90 with four
+    expect(counsel(says(2), 5, 5, null)).toEqual({ act: 'fewer', count: 3, by: 'goal' })
+    expect(counsel(says(2), 4, 5, null)).toEqual({ act: 'hold', by: 'goal' })
+    expect(counsel(says(0, { by: 'talk', talk: 25 }), 2, 5, 'tests')).toEqual({ act: 'fewer', count: 1, by: 'talk' })
+  })
+  test('as many as fit', () => {
+    expect(counsel(says(3), 3, 5, 'late')).toEqual({ act: 'hold', by: 'goal' })
+    expect(counsel(says(0), 0, 5, null)).toEqual({ act: 'hold', by: 'goal' })
+    expect(counsel(says(0), 1, 5, null)).toEqual({ act: 'hold', by: 'goal' })
+  })
+  test('the ceiling', () => {
+    expect(counsel(says(5, { fits: 8 }), 5, 5, 'tests')).toEqual({ act: 'hold', by: 'top' })
+    expect(counsel(says(0, { fits: 8 }), 0, 0, null)).toEqual({ act: 'hold', by: 'top' })
+  })
+  test('tests, and what else speaks against one more', () => {
+    for (const hold of ['tests', 'long', 'late', 'stands'] as const) expect(counsel(says(4), 2, 5, hold)).toEqual({ act: 'hold', by: hold })
+  })
+  test('room', () => expect(counsel(says(4), 1, 5, null)).toEqual({ act: 'more', count: 3, by: 'goal' }))
+  test('never the last agent, never below what fits, never over the ceiling', () => {
+    for (let top = 0; top <= 8; top += 1) for (let can = 0; can <= top; can += 1) for (let n = 0; n <= 12; n += 1) for (const used of [0, 60, 100]) {
+      const x = counsel(says(can, { used }), n, top, null)
+      if (x.act === 'fewer') expect(n - x.count >= 1 && n - x.count >= can).toBe(true)
+      if (x.act === 'more') expect(n + x.count === can && x.count > 0).toBe(true)
+    }
+  })
+})
+
+describe('the steps before the limit', () => {
+  test('50 and 20 minutes ahead, within their bounds', () => {
+    // 13.2 an hour: 100 - 11 and 100 - 4.4
+    expect(steps(13.2).map(x => Math.round(x * 100) / 100)).toEqual([89, 95.6])
+    expect([steps(0), steps(60), steps(24)]).toEqual([[92, 97], [75, 80], [80, 92]])
+    for (let rate = 0; rate <= 80; rate += 0.5) {
+      const [save, stop] = steps(rate)
+      expect(save >= 75 && save <= 92 && stop >= save + 3 && stop <= 97).toBe(true)
+    }
+  })
+  test('one after another as the percent rises, and none while the limit will last', () => {
+    // Two hours at 5 + 5 * 2 an hour: the limit is met from 70 on; save at 87.5, stop at 95.
+    const on = (used: number, left = 2, n = 2) => rung(says(0, { used, left }), n)
+    expect([60, 87.4, 87.5, 94.9, 95, 96.9, 97, 100].map(x => on(x))).toEqual([0, 0, 1, 1, 2, 2, 3, 3])
+    // 90 + 0.5 * 15 stays under 100
+    expect([on(90, 0.5), on(97, 0.1), on(100, 0)]).toEqual([0, 0, 3])
+    expect(rung({ know: false, why: 'old' } as Verdict, 4)).toBe(0)
+  })
+  test('no agents and no hours', () => expect(rung(says(0, { used: 95, talk: 0, left: 5 }), 0)).toBe(0))
+  test('the week within three points of its stop', () => {
+    const win = (p: number, r = T + 100) => ({ w: { r, p } }) as Win
+    expect([isWeekNear(win(94.9), T, 98), isWeekNear(win(95), T, 98), isWeekNear(win(98), T, 98), isWeekNear(win(97, T), T, 98)]).toEqual([false, true, true, false])
+    expect(isWeekNear({ w: null } as Win, T, 98)).toBe(false)
   })
 })

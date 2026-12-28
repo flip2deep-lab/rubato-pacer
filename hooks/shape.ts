@@ -1,9 +1,16 @@
 // What is kept, and how to tell it from something broken. Times are minutes since the epoch.
+import type { Open } from './aux'
 
 export const WINDOW = 300
 export const WEEK = 7 * 24 * 60
 export const HEARTBEAT = 5
 export const SILENT = 12
+/** A mark not renewed for this long is of a session no longer there: an hour of not being seen. */
+export const GONE = SILENT + 60
+/** Minutes a mark may be ahead of the clock and still be of now. */
+export const AHEAD = 2
+/** Minutes another session's queue is believed: a session with one marks every minute. */
+export const FRESH = 2
 /** A stretch of work long enough to tell its price. */
 export const STRETCH = 15
 export const KEEP = 8 * WEEK
@@ -39,7 +46,8 @@ export type Win = {
   seg: Point // where the current stretch began
   s: Sums // the stretches before it
   alone: [number, number] // hours without agents, points spent in them
-  goal: number // percent it may take; below zero: to be found
+  goal: number // percent it may take, less for the time on a spent week; below zero: not said yet
+  spent?: number // minutes the week was at its stop
   full: number // when it reached 100 %, or 0
   hour: [...Point, number, number] | null // where it stood an hour before the reset, and the prices then
   w: Reading | null
@@ -50,7 +58,10 @@ export type Win = {
   busy: number // the last minute somebody was at work, or 0
   mode: number // as MODES counts them if it was one all along, or MIXED
   cap: number // minutes at the ceiling alone
+  fell?: boolean // opened by a percent that fell inside its window
+  wfell?: boolean // the weekly percent fell inside its week
   x?: About
+  aux?: Open // what aux.ts gathers
 }
 /** A model's code, conversations and agents of it at work now, and their hours. */
 export type By = [number, number, number, number, number]
@@ -61,6 +72,7 @@ export const MIXED = 3
 export const EARLY = 1 // closed before its reset: another account or plan
 export const QUIET = 2 // nobody worked in the last hour
 export const STALE = 4 // the last reading came over 15 minutes before the reset
+export const FELL = 8 // closed early by a percent that fell inside its window: the account is the same
 /** reset, used, week %, week points, mode, minutes from 100 % to reset, H, A, most agents, most sessions, marks,
  * goal, forecast error, expected, first percent, queued, started, own turns, never started, minutes watched,
  * age of last reading, minutes at ceiling; then `more` of about.ts */
@@ -72,7 +84,9 @@ export type Row = [
 /** week number, windows, sum of used, sum of idle minutes */
 export type Week = [number, number, number, number]
 export type Hist = { rows: Row[]; weeks: Week[]; resets: [number, number][] }
-export type Beat = { t: number; m: number; n: number; by?: [number, number, number][]; wait?: number }
+/** `n` agents running, `still` those waiting or not yet started: the two are its live ones. `e`: the minutes till it
+ * is renewed. `c`: agents of the queue asked for and not answered yet. 0.2.0 marks no `still`. */
+export type Beat = { t: number; m: number; n: number; still?: number; by?: [number, number, number][]; wait?: number; q?: number; e?: number; c?: number }
 
 export const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x)
 export const nums = (x: unknown, size: number): boolean => Array.isArray(x) && x.length === size && x.every(num)

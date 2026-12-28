@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'claude-code/testing'
-import { advance, reading, record, recordWeek, rowOf, step } from './journal'
+import { advance, factOf, reading, record, recordWeek, rowOf, step } from './journal'
 import { EARLY, KEEP, QUIET, STALE, WEEK, WINDOW, isCal, isHist, isWin } from './shape'
 import type { Cal, Hist, Reading, Row, Win } from './shape'
 
@@ -157,11 +157,6 @@ describe('the row of a window', () => {
     const c = step(b, T + 200, NONE, see(at(60), true, { r: T + 150 + WEEK, p: 2 })).win!
     expect(rowOf({ win: c, early: false }, 'log').slice(2, 4)).toEqual([2, 8])
   })
-  test('the goal is found again when another week begins', () => {
-    const a = { ...step(undefined, T, NONE, see(at(1), true, { r: T + 150, p: 30 })).win!, goal: 50 }
-    expect(step(a, T + 5, NONE, see(at(2), true, { r: T + 150, p: 31 })).win!.goal).toBe(50)
-    expect(step(a, T + 160, NONE, see(at(2), true, { r: T + 150 + WEEK, p: 0 })).win!.goal).toBe(-1)
-  })
   test('another week while this one still runs is another account: its numbers are not taken in', () => {
     const a = step(undefined, T, NONE, see(at(50), true, { r: T + 5000, p: 30 })).win!
     const other = { r: T + 7000, p: 99 }
@@ -219,4 +214,34 @@ test('broken storage is not taken for a journal', () => {
   }
   expect(isWin(JSON.parse(JSON.stringify(open())))).toBe(true)
   expect(isHist(JSON.parse(JSON.stringify(record(undefined, row(T), T))))).toBe(true)
+})
+
+describe('the fact of a window for the self-check', () => {
+  const CAL2: Cal = { r: 0, b0: 2, s: [0, 0, 0, 0, 0] }
+  const worked = () => advance({ ...open(50), r: T + 12 }, T + 12)
+  test('what was read and what was surely spent since, up to the full limit', () => {
+    expect(factOf(worked(), CAL2)!).toBeGreaterThan(50)
+    expect(factOf({ ...worked(), p: 99.9 }, CAL2)).toBe(100)
+  })
+  test('not told of an old reading, or with no price', () => {
+    const win = worked()
+    expect(factOf({ ...win, r: win.at + 16 }, CAL2)).toBe(undefined)
+    expect(factOf(win, undefined)).toBe(undefined)
+  })
+})
+
+describe('a week that falls inside its own reset', () => {
+  const week = (p: number) => ({ r: T + 5000, p })
+  const told = (old: Win | undefined, p: number, moved: boolean, t = T + 5) => step(old, t, NONE, { ...see(at(40), true, week(p)), moved }).win!
+  const full = () => told(undefined, 98, true, T)
+  test('a new number more than 5 points lower is taken; an old one said again is not', () => {
+    expect(told(full(), 2, true).w!.p).toBe(2)
+    expect(told(full(), 2, false).w!.p).toBe(98)
+    expect(told(full(), 94, true).w!.p).toBe(98)
+  })
+  test('after a fall only a new number raises it', () => {
+    const fell = told(full(), 2, true)
+    expect(told(fell, 98, false, T + 6).w!.p).toBe(2)
+    expect(told(fell, 99, true, T + 6).w!.p).toBe(99)
+  })
 })

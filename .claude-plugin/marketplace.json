@@ -1,6 +1,6 @@
 {
-  "name": "rubato",
-  "description": "Rubato, a pacer for background agents",
-  "owner": { "name": "Rubato contributors" },
-  "plugins": [{ "name": "rubato", "source": "./", "version": "0.2.0", "keywords": ["agents", "usage-limit", "pacing", "queue"], "description": "Experimental. Paces background agents by the five-hour usage limit" }]
+  "name": "rubaduck",
+  "description": "Rubaduck, a pacer for background agents",
+  "owner": { "name": "Rubaduck contributors" },
+  "plugins": [{ "name": "rubaduck", "source": "./", "version": "0.3.0", "keywords": ["agents", "usage-limit", "pacing", "queue"], "description": "Experimental. Paces background agents by the five-hour usage limit" }]
 }

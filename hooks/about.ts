@@ -1,9 +1,7 @@
 // What a window was worked with, all numbers. No `$` here.
-import type { Mark } from './load'
 import type { Crew } from './journal'
 import type { About, By, Win } from './shape'
 import { r2 } from './shape'
-import { heldBy } from './why'
 
 const NAMED = 3
 const OTHER = 90000
@@ -68,10 +66,10 @@ export function nameOf(code: number): string {
   return family === undefined ? '' : family[0]!.toUpperCase() + family.slice(1) + version
 }
 
-/** A row's tail: versions of Rubato and Claude Code, system, open tasks (1/0), tasks closed, minutes the computer
- * held, minutes there is to tell by (-1: not known), then model, conversation-hours, agent-hours, and, where tests held all
+/** A row's tail: versions of Rubaduck and Claude Code, system, open tasks (1/0), tasks closed (-1: not known),
+ * two numbers of 0.2.0 (now -1), then model, conversation-hours, agent-hours, and, where tests held all
  * the work, those minutes. */
-export function more(win: Win, log: readonly Mark[] | undefined): number[] {
+export function more(win: Win): number[] {
   const x = win.x
   if (x === undefined) return []
   const hours = tally(x.by.map(q => [q[0], q[3], q[4]]))
@@ -87,7 +85,7 @@ export function more(win: Win, log: readonly Mark[] | undefined): number[] {
   }
   const [open, closed] = x.plans.length === 0 ? [-1, -1] : [x.plans.some(p => p[1] > 0) ? 1 : 0, x.plans.reduce((s, p) => s + p[1] - p[2], 0)]
   return [
-    x.stamp[0] ?? 0, x.stamp[1] ?? 0, x.stamp[2] ?? 0, open, x.changed ? -1 : closed, ...heldBy(log, win.r),
+    x.stamp[0] ?? 0, x.stamp[1] ?? 0, x.stamp[2] ?? 0, open, x.changed ? -1 : closed, -1, -1,
     ...all.flatMap(q => [q[0], r2(q[1]), r2(q[2])]),
     // Last and alone, so that rows with triples only still read.
     ...(Math.round(x.waited ?? 0) > 0 ? [Math.round(x.waited!)] : []),
