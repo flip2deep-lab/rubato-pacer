@@ -98,16 +98,16 @@ test('with no theme told the colour is one that reads on both', () => {
 describe('a drawing that cannot be had leaves the text alone', () => {
   const flock = one('opus', 'working')
   test('it throws', () => {
-    expect(picture(flock, false, 18, Infinity, 0, () => { throw new Error('no') })).toBe(null)
+    expect(picture(flock, 18, Infinity, 0, () => { throw new Error('no') })).toBe(null)
   })
   test('it is longer than an Svg takes', () => {
-    expect(picture(flock, false, 18, Infinity, 0, () => `<svg width="1" height="18">${' '.repeat(131_072)}</svg>`)).toBe(null)
+    expect(picture(flock, 18, Infinity, 0, () => `<svg width="1" height="18">${' '.repeat(131_072)}</svg>`)).toBe(null)
   })
   test('it gets lower to fit the width, and goes when too low', () => {
-    const wide = picture(many(1, 7), true, 20)!
-    const fit = picture(many(1, 7), true, 20, wide.width / 1.5, 10)!
+    const wide = picture(many(1, 7), 20, Infinity, 0)!
+    const fit = picture(many(1, 7), 20, wide.width / 1.5, 10)!
     expect(fit.width).toBeLessThan(wide.width / 1.5 + 1)
     expect(fit.height).toBeLessThan(20)
-    expect(picture(many(1, 7), true, 20, wide.width / 4, 10)).toBe(null)
+    expect(picture(many(1, 7), 20, wide.width / 4, 10)).toBe(null)
   })
 })

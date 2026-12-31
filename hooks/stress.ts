@@ -45,7 +45,8 @@ export type Agent = { id: string; task: string; way: Way; start: number; end: nu
 /** What became of one task Claude handed out. */
 export type Task = { id: string; asked: number; starts: number; started: number; queued: boolean; named: boolean; refused: boolean }
 export type Peers = 'right' | 'silent' | 'late' | 'foreign'
-export type Fault = 'throw' | 'hang' | undefined
+/** `hang`: the call is never answered; `late`: answered, and done, at `World.lateTill`. */
+export type Fault = 'throw' | 'hang' | 'late' | undefined
 
 export type Rules = {
   seed: number
@@ -114,6 +115,7 @@ export class World {
   /** What the plugin asked of the engine: how often. */
   readonly calls = new Map<string, number>()
   fault: (name: string, s: Session) => Fault = () => undefined
+  lateTill = 0
   used = 0
   weekUsed: number
   reset: number
@@ -251,6 +253,7 @@ export class World {
     const fault = this.fault(name, s)
     if (fault === 'hang') return new Promise(() => {})
     const run = async () => {
+      if (fault === 'late') await this.sleep(Math.max(0, this.lateTill - this.now), s)
       if (this.rules.slow > 0) {
         // One session's answers come in the order it asked: two writes of one mark never change places.
         s.due = Math.max(s.due + 0.001, this.now + 1 + this.dice.next() * this.rules.slow)
@@ -608,21 +611,25 @@ export class Session {
   private beneath(): any {
     const { world } = this
     const ask = <T>(name: string, f: () => T | Promise<T>) => world.answer(name, this, f)
+    // The session's own state answers at once, but for a call told to stay silent.
+    const own = <T>(name: string, f: () => T): Promise<T> => {
+      const fault = world.fault(name, this)
+      if (fault === 'hang' || fault === 'late') return ask(name, f)
+      return (async () => (this.broken(name), f()))()
+    }
     return {
       plugin: { root: '/plugin', name: 'rubaduck' },
       state: {
-        get: async (ref: { key: string }) => {
-          this.broken('state.get')
+        get: (ref: { key: string }) => own('state.get', () => {
           const x = this.state.get(ref.key)
           return x === undefined ? { value: undefined, version: 0 } : { value: unpack(x.text), version: x.version }
-        },
-        set: async (ref: { key: string }, value: unknown, options: { ifVersion?: number } = {}) => {
-          this.broken('state.set')
+        }),
+        set: (ref: { key: string }, value: unknown, options: { ifVersion?: number } = {}) => own('state.set', () => {
           const version = this.state.get(ref.key)?.version ?? 0
           if (options.ifVersion !== undefined && options.ifVersion !== version) return { isSet: false, version }
           this.state.set(ref.key, { text: pack(value), version: version + 1 })
           return { isSet: true, version: version + 1 }
-        },
+        }),
       },
       store: {
         get: (key: string, options?: { isVersioned?: boolean }) => ask('store.get', () => (options?.isVersioned ? world.read(key) : world.read(key).value)),
@@ -747,6 +754,19 @@ export async function windows(plugin: Plugin, work: Work): Promise<Outcome> {
   const outcome = { windows: world.windows.slice(skip), waits: world.waits(), over: world.over.length, asked, ran, twice, lost, errors: world.errors, back, bytes: world.size() }
   await world.finish()
   return outcome
+}
+
+/** Fails with what is wrong and the seeds to see it again with. */
+export function need(isRight: boolean, wrong: string, seeds: readonly number[] | number): void {
+  if (!isRight) throw new Error(`${wrong}; seed ${[seeds].flat().join(', ')}`)
+}
+/** No task runs twice, none is lost, and the ceiling holds. */
+export function whole(x: Pick<Told, 'twice' | 'lost' | 'errors'> & { over: string[] | number }, seed: number): void {
+  need(x.twice.length === 0, `ran twice: ${x.twice.join(', ')}`, seed)
+  need(x.lost.length === 0, `lost: ${x.lost.join(', ')}`, seed)
+  need(x.errors.length === 0, `a hook failed: ${x.errors[0]}`, seed)
+  const over = typeof x.over === 'number' ? x.over : x.over.length
+  need(over === 0, `${over} agents beyond the ceiling${typeof x.over === 'number' ? '' : `, first: ${x.over[0]}`}`, seed)
 }
 
 /** Limits that never matter: what is left to hold by is the ceiling. */
@@ -879,6 +899,8 @@ export async function crowd(plugins: Plugin[], work: Crowd): Promise<Told> {
  * from the first free place till the queue moved. `met`: how often the call failed. */
 export async function broken(plugin: Plugin, seed: number, start: number, name: string, fault: Exclude<Fault, undefined>, from: number, odds = 1, till = 180): Promise<Told & { passed: boolean; moved: number; met: number; starts: number }> {
   const { world, s, met } = failing(plugin, seed, start, name, fault, from, 60, odds)
+  // A late answer comes when the engine is well.
+  world.lateTill = world.begun + 60 * MIN
   world.write('s:gone', { t: world.now / MIN - 120, m: 0, n: 0, still: 0, by: [], wait: 0, e: 5 })
   s.refuse = task => task === 't4'
   await world.run(1_000)
@@ -902,6 +924,44 @@ export async function broken(plugin: Plugin, seed: number, start: number, name: 
   await world.finish()
   return x
 }
+/** A queue never empty under a ceiling of two; one call of the engine is silent from minute 3 to minute 33, then the
+ * engine is well. `moved`: minutes from then, or from the first task waiting after, to the next start from the queue. With `isReloaded` the plugin is
+ * loaded again a quarter of an hour later. */
+export async function silent(plugin: Plugin, seed: number, start: number, name: string, fault: 'hang' | 'late', isReloaded = false): Promise<Told & { moved: number; isAuto: boolean }> {
+  const world = new World({ ...CHEAP, seed, start, top: 2, long: () => 3 })
+  world.write('cfg', { mode: 'auto' })
+  world.lateTill = world.begun + 33 * MIN
+  world.fault = x => (x === name && world.now - world.begun >= 3 * MIN && world.now < world.lateTill ? fault : undefined)
+  const s = world.open(plugin)
+  void s.start()
+  void s.talk(true)
+  world.every(MIN, () => void s.measure(), s)
+  let k = 0
+  let isFed = true
+  world.every(MIN, () => {
+    if (isFed && s.held().length < 3) void s.call(`t${++k}`)
+  }, s)
+  // Counted from the first moment the engine is well and something waits.
+  let since = Infinity
+  let moved = Infinity
+  world.every(5_000, () => {
+    if (world.now < world.lateTill) return
+    if (since === Infinity && s.held().length > 0) since = world.now
+    if (moved === Infinity && [...world.tasks.values()].some(x => x.queued && x.starts > 0 && x.started >= world.lateTill)) moved = (world.now - Math.min(since, world.now)) / MIN
+  })
+  await world.run(48 * MIN)
+  if (isReloaded) {
+    s.load(plugin)
+    void s.start()
+  }
+  await world.run(20 * MIN)
+  isFed = false
+  await world.run(60 * MIN)
+  const x = { ...told(world), moved, isAuto: world.read('cfg').value?.mode === 'auto' }
+  await world.finish()
+  return x
+}
+
 /** A small queue under a ceiling of two, and one call of the engine that fails from one minute to another. */
 function failing(plugin: Plugin, seed: number, start: number, name: string, fault: Exclude<Fault, undefined>, from: number, to: number, odds = 1) {
   const world = new World({ ...CHEAP, seed, start, top: 2, long: () => 10 })

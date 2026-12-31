@@ -10,7 +10,7 @@ import { gathered, room as ducks } from './room'
 import { isCal, isHist } from './shape'
 import { S, isCfg, known, minutes, onWay, paused, verdict, weekFull } from './state'
 import type { All, Cfg } from './state'
-import { load, swap } from './store'
+import { load, swap, waited } from './store'
 import { line, sentences, span } from './text'
 import { accept, refuse, trust } from './trust'
 import type { Why } from './text'
@@ -59,6 +59,13 @@ export async function doubts($: EngineInterface, now: number, all: All, parked: 
   return { v, win, hold, why, stuck: hung(still, price?.c ?? null, now) }
 }
 
+/** The status line; none in the app, unless a terminal draws the session too and is still on its list of surfaces: an
+ * idle one stays there, a closed one leaves. */
+async function pin($: EngineInterface, text: string): Promise<void> {
+  if (S.app && S.terminal) S.terminal = await waited($, $.session.surfaces()).then(x => x.includes('terminal'), () => true)
+  $.ui.status(S.app && !S.terminal ? undefined : text)
+}
+
 /** The status line, and a toast when changed advice stays: in `auto` only of a stuck agent. */
 export async function show($: EngineInterface, how: Cfg, now: number, all: All, own: { parked: number }): Promise<void> {
   const { n, wait } = all
@@ -66,7 +73,7 @@ export async function show($: EngineInterface, how: Cfg, now: number, all: All, 
   const counts = S.w.crew(all.here, live, all.sessions, all.unseen)
   await gathered($, all, now)
   if (how.mode === 'log') {
-    $.ui.status(counts)
+    await pin($, counts)
     return remind($, how, now, false, 0, past)
   }
   const { v, win, hold, why, stuck } = await doubts($, now, all, own.parked, true)
@@ -80,7 +87,7 @@ export async function show($: EngineInterface, how: Cfg, now: number, all: All, 
     const told = c.act === 'more' || (!running && !why.kept) ? [] : sentences(why, w, true)
     return [base, ...told, stuck > 0 ? w.hung(span(stuck, w)) : ''].filter(x => x !== '').join(' · ')
   }
-  $.ui.status(lineIn(S.w))
+  await pin($, lineIn(S.w))
   const named = wait ?? hold
   const kind: Told =
     stuck > 0 ? 'hung'
@@ -92,12 +99,12 @@ export async function show($: EngineInterface, how: Cfg, now: number, all: All, 
   // it is stale. `week`, the weekly reset, tells accounts apart. A session with no window of its own writes nothing.
   const t = Math.round(now * 10) / 10
   const priced = v.know && !v.unpriced
-  if (win !== undefined) await $.store.set('say', {
+  if (win !== undefined) await waited($, $.store.set('say', {
     t, till: t + STALE_SAY, week: win.w?.r ?? null, mode: how.mode, reset: win.r, used: priced ? Math.round(v.used) : win.p,
     end: priced ? Math.round(v.end) : null, agents: n, can: v.know ? v.can : null,
     here: all.here, all: live, sessions: all.sessions, unseen: all.unseen,
     advice: named ?? kind, why: sentences(why, en).join(' '), line: lineIn(en),
-  })
+  }))
   if (kind !== last) since = now
   // Stands a minute, and not again within a quarter of an hour: no flicker.
   // A spent week is told once, with its date, by the step that names it.
@@ -123,7 +130,7 @@ export async function show($: EngineInterface, how: Cfg, now: number, all: All, 
 /** Whether `auto` is offered above the prompt. */
 const offered = atom({ plugin: 'rubaduck', key: 'offer' } as const, false, { shape: 'offer-1' })
 export async function offering($: EngineInterface, is: boolean): Promise<void> {
-  if ((await read($, offered)) !== is) await update($, offered, () => is)
+  if ((await waited($, read($, offered))) !== is) await waited($, update($, offered, () => is))
 }
 
 /** R30-10, at each look: back to `log` with one line of why, or the offer of `auto`. Answers the choice as it is
@@ -136,7 +143,7 @@ export async function trusted($: EngineInterface, how: Cfg, now: number): Promis
     const back: Cfg = { mode: 'log', back: t.back.after ?? 0 }
     // The person may have chosen meanwhile.
     await swap($, 'cfg', isCfg, old => (old?.mode === 'auto' ? back : undefined))
-    await $.store.delete('say')
+    await waited($, $.store.delete('say'))
     $.ui.toast(S.w.trustBack(t.back.why))
     return back
   } catch {

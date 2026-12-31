@@ -32,7 +32,7 @@ async function session($: any, on: any, more: { mode?: string; drop?: boolean; a
     if (e.key === 'steps') marks.push(e.value)
     return next(e)
   })
-  const w = { agents: more.agents ?? MANY, limits: [] as unknown[], told: [] as any[], toasts: [] as string[], fail: more.fail ?? false, drop: more.drop ?? false, hang: false, refused: undefined as undefined | (() => void), tries: 0, week: more.week ?? 30, weekReset: START + 90 * HOUR }
+  const w = { agents: more.agents ?? MANY, limits: [] as unknown[], told: [] as any[], toasts: [] as string[], fail: more.fail ?? false, drop: more.drop ?? false, hang: false, refused: undefined as undefined | (() => void), tries: 0, sent: [] as string[], open: [] as ((drop?: boolean) => void)[], week: more.week ?? 30, weekReset: START + 90 * HOUR }
   on('agent.list', () => ({ value: w.agents.map(id => ({ id, status: 'running' })) }))
   on('session.usage', () => ({ value: { startedAt: START, context: {}, rateLimits: w.limits } }))
   on('session.surfaces', () => ({ value: ['desktop'] }))
@@ -48,7 +48,11 @@ async function session($: any, on: any, more: { mode?: string; drop?: boolean; a
   on('prompt.submit', (_: any, e: any) => {
     w.tries++
     w.refused?.()
-    if (w.hang) return new Promise(() => {})
+    w.sent.push(e.text)
+    if (w.hang) return new Promise(done => void w.open.push(drop => {
+      if (drop) return done({ drop: 'a stop stands' })
+      w.told.push(e); done({ text: e.text })
+    }))
     if (w.fail) throw new Error('refused')
     if (w.drop) return { drop: 'a stop stands' }
     w.told.push(e)
@@ -125,6 +129,43 @@ describe('the steps near the limit', () => {
       expect(s.letters()).toEqual([])
     })
   }
+
+  // В-1 of the review of 18f0b11.
+  test('no answer for an hour: each letter is sent once, and a late answer marks it', async ($, on) => {
+    const s = await session(any($), on)
+    const sent = (part: string) => s.w.sent.filter(x => x.includes(part)).length
+    const pass = async (p: number) => {
+      for (let i = 0; i < 30; i++) {
+        await s.measure(p)
+        await s.clock.advance(MIN)
+      }
+    }
+    await s.busy()
+    await s.measure(60)
+    s.w.hang = true
+    await pass(76)
+    await pass(80)
+    expect([sent(SAVE), sent(STOP)]).toEqual([1, 1])
+    s.w.hang = false
+    for (const answer of s.w.open) answer()
+    await pass(80)
+    expect([s.w.sent.length, s.letters().length]).toEqual([2, 2])
+    expect(s.mark()).toContain('"said":2')
+  })
+
+  test('a letter refused late is sent again', async ($, on) => {
+    const s = await session(any($), on)
+    await s.busy()
+    await s.measure(60)
+    s.w.hang = true
+    await s.measure(76)
+    for (let i = 0; i < 10; i++) await s.clock.advance(MIN)
+    s.w.hang = false
+    s.w.open[0]!(true)
+    await s.clock.advance(2 * MIN)
+    await s.measure(77)
+    expect([s.w.sent.length, s.said(SAVE).length]).toEqual([2, 1])
+  })
 
   test('a session with no agents of its own writes nothing', async ($, on) => {
     const s = await session(any($), on, { agents: [], kept: { 's:other': { t: M, m: 1, n: 30 } } })

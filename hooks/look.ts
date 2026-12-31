@@ -12,7 +12,7 @@ import { HEARTBEAT, MIXED, MODES, SILENT, isCal, isHist, isWin } from './shape'
 import type { Limit } from './shape'
 import { S, crew, getPlan, mine, minutes, paused, plus, readPlan, remember, settings, stamp, weekFull, onWay } from './state'
 import type { All } from './state'
-import { load, swap } from './store'
+import { load, swap, waited } from './store'
 
 let poked = false
 let ticks = 0
@@ -39,7 +39,7 @@ async function look($: EngineInterface, limits: readonly Limit[], fresh: boolean
   }
   const how = await settings($)
   for (let i = 0; i < 3; i++) {
-    const kept = await $.store.get('win', { isVersioned: true })
+    const kept = await waited($, $.store.get('win', { isVersioned: true }))
     const old = isWin(kept.value) ? kept.value : undefined
     if (old === undefined && seen.five === null) break
     const next = step(old, now, all, seen, await load($, 'cal', isCal))
@@ -56,7 +56,7 @@ async function look($: EngineInterface, limits: readonly Limit[], fresh: boolean
       if (open !== undefined) await swap($, 'aux', isAux, a => note(a, entry(upTo(open, ended.win.t), row, ended.win.from, fact)))
       // Another account or plan: its prices are not these.
       if (ended.early) {
-        if (!ended.same) await $.store.delete('cal')
+        if (!ended.same) await waited($, $.store.delete('cal'))
       } else if (ended.win.H + ended.win.A > 0) {
         await swap($, 'cal', isCal, c => learn(c, ended.win.r, ended.win.s, firstPrice(ended.win)))
       }
@@ -84,8 +84,8 @@ async function look($: EngineInterface, limits: readonly Limit[], fresh: boolean
     }
     const done =
       win === undefined
-        ? (await $.store.delete('win', { ifVersion: kept.version })).isDeleted
-        : (await $.store.set('win', win, { ifVersion: kept.version })).isSet
+        ? (await waited($, $.store.delete('win', { ifVersion: kept.version }))).isDeleted
+        : (await waited($, $.store.set('win', win, { ifVersion: kept.version }))).isSet
     if (!done) continue
     if (win !== undefined) {
       S.did = plus(S.did, mark, -1)
@@ -119,10 +119,16 @@ export function minute($: EngineInterface): Promise<unknown> {
 /** When every look asked for is over. */
 export const looked = () => tail
 
-/** Looks run one after another; a failed one is dropped. */
-export function queue($: EngineInterface, limits?: readonly Limit[], moved = false): Promise<unknown> {
+/** Minutes after which numbers told are asked for anew: their look stood behind ones that got no answer. */
+const OLD = 3
+
+/** Looks run one after another; a failed one is dropped. `at`: the minute `limits` were told. */
+export function queue($: EngineInterface, limits?: readonly Limit[], moved = false, at?: number): Promise<unknown> {
   tail = tail
-    .then(async () => look($, limits ?? (await $.session.usage()).rateLimits, limits !== undefined, moved))
+    .then(async () => {
+      const told = limits !== undefined && (at === undefined || (await minutes($)) - at <= OLD) ? limits : undefined
+      await look($, told ?? (await waited($, $.session.usage())).rateLimits, told !== undefined, told !== undefined && moved)
+    })
     .then(() => { S.bad = 0 }, () => { S.bad += 1 })
     .then(() => pump($))
     .catch(() => undefined)
@@ -150,5 +156,5 @@ export async function measured($: EngineInterface, limits: readonly Limit[], isN
   const told = JSON.stringify(limits)
   const moved = isNew && had !== undefined && had !== told
   had = told
-  void queue($, limits, moved)
+  void queue($, limits, moved, now)
 }

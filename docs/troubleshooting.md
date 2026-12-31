@@ -19,11 +19,11 @@ Update Claude Code and start a new session.
 
 `/rubaduck` names the reason. To start it now: `/rubaduck run 1`. To let everything go: `/rubaduck pause` or `/rubaduck log`. A used up five-hour limit holds the queue till its reset against all but `run`.
 
-If the queue stands still though there is room, Claude Code may have stopped answering. Restart it: the queue of that session is then lost, and Claude is told the names of its tasks when you take the conversation up again.
+If Claude Code stops answering, Rubaduck does not wait for good: a wait of the queue that gets no answer ends within five minutes, and the queue goes on once Claude Code answers again. Only the start of an agent is waited for as long as it takes, because a question of permission may be open; till then that agent keeps a place.
 
 ## `unseen` in the line
 
-A session has no fresh mark: it has no plugin, or it has stopped answering. A silent one keeps the places of its agents, and the advice then says so, for example `unseen 1 holds 5 places`. A closed session leaves the count; a killed one may take some minutes.
+A session has no fresh mark: it has no plugin, or it has stopped answering. A silent one keeps the places of its agents for up to 72 minutes, and the advice then says so, for example `unseen 1 holds 5 places`. A closed session leaves the count; a killed one may take some minutes.
 
 ## Back to log
 
@@ -42,7 +42,11 @@ It is offered again after 3 good windows. Please report it with the form in Issu
 
 ## No ducks
 
-A terminal shows text only. In the desktop app the ducks stand on the prompt only when there is room over it. After `/rubaduck room off` they are in the bottom line. VS Code draws them only when there are agents and the window is wide enough.
+A terminal shows text only. In the desktop app the ducks stand on the prompt only when there is room over it. VS Code draws them only when there are agents and the window is wide enough. After `/rubaduck room off` there are none; `/rubaduck room on` brings them back.
+
+## No line at the bottom in the desktop app
+
+It is meant so: the line is in a terminal and in VS Code. In the desktop app the ducks stand on the prompt, and `/rubaduck` gives the numbers.
 
 ## The percent differs from `/usage`
 

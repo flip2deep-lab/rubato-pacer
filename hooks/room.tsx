@@ -1,4 +1,4 @@
-// The ducks on screen: who is drawn, the line at the bottom and the room above the prompt. The drawing is ducks.ts.
+// The ducks on screen: who is drawn, the prompt's edge, the room above the prompt and the line at the bottom. The drawing is ducks.ts.
 // Every time and size here is chosen by the project.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, MatchedEvent, RenderElement } from 'claude-code'
@@ -10,7 +10,7 @@ import type { Duck, Flock, Kind } from './ducks'
 import { isBeat } from './shape'
 import { S, getMe } from './state'
 import type { All } from './state'
-import { load } from './store'
+import { load, waited } from './store'
 import type { Words } from './words'
 
 const herd = atom({ plugin: 'rubaduck', key: 'herd' } as const, null as Herd | null, { shape: 'herd-1' })
@@ -33,7 +33,7 @@ const seen = new Map<string, Kind>()
 const gone = new Map<string, Duck & { till: number }>()
 
 async function ownAgents($: EngineInterface, now: number): Promise<{ agents: Duck[]; over: Duck[] }> {
-  const list = await $.agent.list()
+  const list = await waited($, $.agent.list())
   const agents: Duck[] = []
   for (const x of list) {
     const s = ALIVE[x.status]
@@ -89,11 +89,11 @@ async function gather($: EngineInterface, all: All, now: number): Promise<Flock[
 
 /** Kept only when something changed: a drawing is made anew for a change of state, not by the clock. */
 async function set($: EngineInterface, next: Herd): Promise<void> {
-  if (JSON.stringify(await read($, herd)) !== JSON.stringify(next)) await update($, herd, () => next)
+  if (JSON.stringify(await waited($, read($, herd))) !== JSON.stringify(next)) await waited($, update($, herd, () => next))
 }
 
 async function wanted($: EngineInterface): Promise<boolean> {
-  return ((await $.store.get('room')) as { on?: unknown } | undefined)?.on !== false
+  return ((await waited($, $.store.get('room'))) as { on?: unknown } | undefined)?.on !== false
 }
 
 /** What a look found, for the drawings. What fails here does not fail the look. */
@@ -107,14 +107,14 @@ export async function gathered($: EngineInterface, all: All, now: number): Promi
     const ends = flock[0]!.agents.flatMap(d => (d.till === undefined ? [] : [d.till]))
     if (ends.length > 0) $.clock.after((Math.max(...ends) - now) * 60_000 + 1_000, () => void leave($).catch(() => undefined))
   } catch {
-    await update($, herd, () => null).catch(() => undefined)
+    await waited($, update($, herd, () => null)).catch(() => undefined)
   }
 }
 
 /** The time of a finished duck is out. */
 async function leave($: EngineInterface): Promise<void> {
-  const now = (await $.clock.now()) / 60_000
-  const kept = await read($, herd)
+  const now = (await waited($, $.clock.now())) / 60_000
+  const kept = await waited($, read($, herd))
   if (kept === null) return
   await set($, { ...kept, flock: kept.flock.map(q => ({ ...q, agents: q.agents.filter(d => d.till === undefined || d.till > now) })) })
 }
@@ -123,13 +123,13 @@ async function leave($: EngineInterface): Promise<void> {
 export async function herdGone($: EngineInterface): Promise<void> {
   seen.clear()
   gone.clear()
-  await update($, herd, () => null)
+  await waited($, update($, herd, () => null))
 }
 
 /** `/rubaduck room on|off` */
 export async function setRoom($: EngineInterface, on: boolean): Promise<void> {
-  await $.store.set('room', { on })
-  const kept = await read($, herd)
+  await waited($, $.store.set('room', { on }))
+  const kept = await waited($, read($, herd))
   if (kept !== null) await set($, { ...kept, room: on })
 }
 
@@ -144,14 +144,14 @@ export function tale(kept: Herd, w: Words): string {
 
 /** The drawing at a height, never wider than `most` pixels and never lower than `least`; null, when it cannot be had:
  * then the text stands alone. */
-export function picture(flock: readonly Flock[], room: boolean, height: number, most = Infinity, least = 0, draw = scene) {
+export function picture(flock: readonly Flock[], height: number, most: number, least: number, draw = scene) {
   try {
-    let source = draw(flock, { room, height })
+    let source = draw(flock, { room: true, height })
     let width = Number(/ width="([\d.]+)"/.exec(source)![1])
     if (width > most) {
       height = Math.floor((height * most) / width)
       if (height < least) return null
-      source = draw(flock, { room, height })
+      source = draw(flock, { room: true, height })
       width = Number(/ width="([\d.]+)"/.exec(source)![1])
     }
     return source.length > SOURCE ? null : { source, width, height }
@@ -181,27 +181,22 @@ export async function perch($: EngineInterface, e: MatchedEvent<'ui.render', { c
   )
 }
 
-/** The line at the bottom: the app's footer. Elsewhere the status line says it all in text. */
+/** The line at the bottom: the footer of VS Code and the others. The terminal's status line says it all in text. The
+ * app has nothing of the plugin's there: not here, and not by `$.ui.status`, which `show` then leaves empty. */
 export async function footer($: EngineInterface, e: MatchedEvent<'ui.render', { component: 'SessionMode' }>, below: RenderElement) {
-  const kept = await read($, herd)
-  if (kept === null || e.surface === 'terminal') return below
-  const text = tale(kept, S.w)
-  if (e.surface !== 'desktop') {
-    const { Box, Text } = $.ui.resolve(e)
-    return (
-      <Box gap={1}>
-        <Text dimColor>{text}</Text>
-        {below}
-      </Box>
-    )
+  if (e.surface === 'terminal') S.terminal = true
+  if (e.surface === 'desktop') {
+    // What a look put up before the app first drew.
+    if (!S.app && !S.terminal) $.ui.status(undefined)
+    S.app = true
   }
-  const { Box, Svg, Text } = $.ui.resolve(e)
-  // The ducks are on the prompt, else here; a narrow window has no room for 18 px.
-  const art = kept.room ? null : picture(kept.flock, false, (e.viewport?.columns ?? Infinity) < 100 ? 16 : 18)
+  if (e.surface === 'terminal' || e.surface === 'desktop') return below
+  const kept = await read($, herd)
+  if (kept === null) return below
+  const { Box, Text } = $.ui.resolve(e)
   return (
-    <Box gap={1} alignItems="center">
-      {art && <Box flexShrink={0}><Svg source={art.source} width={art.width} height={art.height} alt={text} /></Box>}
-      <Text dimColor wrap="truncate-end">{text}</Text>
+    <Box gap={1}>
+      <Text dimColor>{tale(kept, S.w)}</Text>
       {below}
     </Box>
   )
@@ -217,7 +212,7 @@ export async function room($: EngineInterface, e: MatchedEvent<'ui.render', { co
     const { Box, Svg, Text } = $.ui.resolve(e)
     const quiet = asks || kept.asked || !kept.room || e.props.bodyColumns < 50 || !kept.flock.some(q => q.agents.length > 0)
     // About 7 px a cell.
-    const art = quiet ? null : picture(kept.flock, true, 20, e.props.bodyColumns * 7, 14)
+    const art = quiet ? null : picture(kept.flock, 20, e.props.bodyColumns * 7, 14)
     return (
       <Box flexDirection="column">
         {below}

@@ -9,10 +9,10 @@ import { APART, IDLE } from './plan'
 import { GAVE_UP, LAUNCH, PLACE, leftBehind, QUEUED, gaveUp, TWIN, bare, failed, give, isPlaces, nudge, take, tooLong } from './queue'
 import { SAME } from './journal'
 import { isWin } from './shape'
-import { BLIND, isCfg, S, crew, free, getMe, getPlan, isCount, keep, known, mine, minutes, noFive, NO_ANSWER, taking, within, onWay, paused, plus, readPlan, setPlan, settings, spentTill, stopped, submit, verdict, weekFull, weekGuess } from './state'
+import { BLIND, isCfg, S, crew, free, getMe, getPlan, isCount, keep, known, mine, minutes, noFive, taking, onWay, paused, plus, readPlan, setPlan, settings, spentTill, stopped, submit, verdict, weekFull, weekGuess } from './state'
 import { turnFor } from './steps'
 import type { Cfg } from './state'
-import { load, swap } from './store'
+import { load, swap, waited, within, NO_ANSWER } from './store'
 import { lose, returned } from './trust'
 import { SHUT } from './why'
 
@@ -25,7 +25,7 @@ const news = atom({ plugin: 'rubaduck', key: 'news' } as const, [] as string[], 
 /** Turns of its own that word may take in a window; the one after them ends the queue. */
 const WORDS = 3
 const wakes = atom({ plugin: 'rubaduck', key: 'wakes' } as const, { r: 0, n: 0 }, { shape: 'wakes-1' })
-/** The news is on its way; the minute it was last refused. */
+/** The news is being sent; the minute it was last refused. */
 let posting = false
 let refused = -Infinity
 let ticking = false
@@ -59,15 +59,16 @@ async function place($: EngineInterface, now: number): Promise<boolean> {
   const { id } = await getMe($)
   for (let i = 0; i < 3; i++) {
     // The version before the count: a place taken meanwhile fails the write, and all is counted anew.
-    const kept = await $.store.get('slot', { isVersioned: true })
+    const kept = await waited($, $.store.get('slot', { isVersioned: true }))
     const t = await minutes($)
-    const { n, still, held, coming } = await crew($, t, await mine($))
+    const own = await mine($)
+    const { n, still, held, coming } = await crew($, t, own)
     const win = await known($, t)
-    const places = room(await verdict($, t, n, win), win, t, n + held, still, onWay(t) + coming, S.set)
+    const places = room(await verdict($, t, n, win), win, t, n + held, still, onWay(t, own.way) + coming, S.set)
     const next = take(isPlaces(kept.value) ? kept.value : undefined, id, await minutes($), places)
     if (next === undefined) return false
-    if (kept.value !== undefined && !isPlaces(kept.value)) await $.store.set('slot.bad', kept.value)
-    if ((await $.store.set('slot', next, { ifVersion: kept.version })).isSet) return true
+    if (kept.value !== undefined && !isPlaces(kept.value)) await waited($, $.store.set('slot.bad', kept.value))
+    if ((await waited($, $.store.set('slot', next, { ifVersion: kept.version }))).isSet) return true
   }
   return false
 }
@@ -81,6 +82,14 @@ function launch($: EngineInterface, t: number): () => void {
     S.asking = S.asking.filter(x => x !== one)
     poke($)
   }
+}
+
+/** Tells the other sessions of an agent before it is asked for. False: the place asked for at `t` has lapsed meanwhile, as
+ * in a session that slept, and may be another's by now. A mark that fails or gets no answer holds nobody: the clock is
+ * still asked, for the wait may end first after a sleep. */
+async function marked($: EngineInterface, t: number): Promise<boolean> {
+  await within($, (async () => crew($, await minutes($), await mine($)))()).catch(() => undefined)
+  return within($, minutes($)).then(now => now - t < PLACE, () => true)
 }
 
 /** The agent is counted from here on, so its place goes back. */
@@ -100,7 +109,11 @@ export async function hold($: EngineInterface, e: Record<string, unknown>): Prom
   // The same call waits once.
   if (S.held.some(x => JSON.stringify(x.input) === JSON.stringify(bare(e)))) return TWIN
   // Whoever came first goes first.
-  if (!blind && S.held.length === 0 && (await admit($, now))) return launch($, now)
+  if (!blind && S.held.length === 0 && (await admit($, now))) {
+    const end = launch($, now)
+    if (await marked($, now)) return end
+    end()
+  }
   const what = String(e.description ?? '')
   // Reckoned once, from this minute: a reset that passes meanwhile takes nothing from it.
   const reset = (await within($, known($, now)).catch(() => undefined))?.r ?? S.five?.r ?? null
@@ -121,32 +134,64 @@ async function mayWait($: EngineInterface, now: number, blind: boolean): Promise
     if (!blind || S.how === null) throw error
     return S.how
   })
-  if (free(how, now) || !(await $.agent.limits()).isBackgroundEnabled) return false
+  if (free(how, now) || !(await waited($, $.agent.limits())).isBackgroundEnabled) return false
   // A `-p` run ends with its turn: what waits there would never start.
-  if (S.headless && (await $.session.surfaces()).length === 0) return false
+  if (S.headless && (await waited($, $.session.surfaces())).length === 0) return false
   return blind || !(await noFive($, now))
 }
 
 async function add($: EngineInterface, text: string): Promise<void> {
-  await update($, news, all => [...all, text]).catch(() => void S.unsaid.push(text))
+  const write = update($, news, all => [...all, text])
+  await waited($, write).catch(() => {
+    S.unsaid.push(text)
+    // It may land yet, and the word would be there twice: one of the two goes, the written one if the other has gone
+    // to Claude or is on its way.
+    void write.then(() => {
+      if (without(S.unsaid, S.flying).includes(text)) S.unsaid = without(S.unsaid, [text])
+      else return update($, news, x => without(x, [text]))
+    }).catch(() => undefined)
+  })
 }
 
-let noting = false
-/** What Claude reads with its next request. It is said once it has entered, else tried again. */
+/** Fails when a hook above refuses: the call resolves to why then, and nothing was read. */
+async function append($: EngineInterface, text: string): Promise<void> {
+  const ran = await $.session.append({ message: { type: 'user', content: [{ type: 'text', text }] } })
+  if (ran?.deny !== undefined) throw new Error(ran.deny)
+}
+/** The minute a note was last refused or failed. */
+let denied = -Infinity
+
+/** What Claude reads with its next request. It is said once it has entered; refused, it is tried again. One on its way
+ * is not sent again, and holds no other. */
 export async function note($: EngineInterface, text?: string): Promise<void> {
   if (text !== undefined) S.notes.push(text)
-  if (noting) return
-  noting = true
   try {
-    while (S.notes.length > 0) {
-      await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: S.notes[0]! }] } })
-      S.notes.shift()
+    for (;;) {
+      if (denied > -Infinity && Math.abs((await minutes($)) - denied) < 1) return
+      const said = without(S.notes, S.appending)[0]
+      if (said === undefined) return
+      S.appending.push(said)
+      // Taken off by the answer, in time or late.
+      await waited($, append($, said)
+        .then(() => { S.notes = without(S.notes, [said]) }, async error => {
+          denied = await minutes($)
+          throw error
+        })
+        .finally(() => { S.appending = without(S.appending, [said]) }))
     }
   } catch {
     // The next look tries again.
-  } finally {
-    noting = false
   }
+}
+
+/** `from` less one of each of `gone`: a late answer takes off what it said, whatever has been added since. */
+function without(from: readonly string[], gone: readonly string[]): string[] {
+  const rest = [...from]
+  for (const x of gone) {
+    const i = rest.indexOf(x)
+    if (i >= 0) rest.splice(i, 1)
+  }
+  return rest
 }
 
 /** Claude's own rules and permissions apply. */
@@ -234,20 +279,29 @@ export async function pump($: EngineInterface, all = false): Promise<number> {
           error => { if (!blind) throw error; return false },
         )
       }
+      // The minute a place was asked for, or 0: none asked.
+      let at = 0
       // One at a time: the next look counts it before the next one goes.
-      for (let first = true; !spent && S.held.length > 0 && (all || (go && (!(blind || slow) || first)) || (!blind && !slow && first && (await admit($, await minutes($))))); first = false) {
-        const x = S.held.shift()
-        if (x === undefined) break
-        // Written down before it starts: a task never begins twice, whatever fails after.
-        taking([x])
-        if (!(await keep($))) {
-          S.held.unshift(x)
-          S.taken.pop()
-          break
+      for (let first = true; !spent && S.held.length > 0 && (all || (go && (!(blind || slow) || first)) || (!blind && !slow && first && (await admit($, at = await minutes($))))); first = false) {
+        S.starting += 1
+        try {
+          if (at > 0 && !(await marked($, at))) break
+          const x = S.held.shift()
+          if (x === undefined) break
+          // Written down before it starts: a task never begins twice, whatever fails after.
+          taking([x])
+          if (!(await keep($))) {
+            S.held.unshift(x)
+            S.taken.pop()
+            break
+          }
+          gone += 1
+          // Not waited for: a question of permission must not stop the looks.
+          void start($, x).then(() => tell($)).catch(() => undefined)
+        } finally {
+          // `start` counts it from its first moment.
+          S.starting -= 1
         }
-        gone += 1
-        // Not waited for: a question of permission must not stop the looks.
-        void start($, x).then(() => tell($)).catch(() => undefined)
       }
       // The other sessions must see what is asked for before they give its place away.
       if (gone > 0) await (async () => crew($, await minutes($), await mine($)))().catch(() => undefined)
@@ -286,31 +340,42 @@ async function giveUp($: EngineInterface, now: number, r: number): Promise<void>
   await keep($)
   await add($, gaveUp(held))
   await returned($, now, r)
-  await $.store.delete('say')
+  await waited($, $.store.delete('say'))
   $.ui.toast(S.w.trustBack('news'))
 }
 
 /** Inside the running turn, else as a turn, seldom. It is the answer Claude waits for, not a letter of Rubaduck's
  * own: it takes none of the turns of its own, only the pause between them. It is gone once it has entered. */
 export async function tell($: EngineInterface): Promise<void> {
+  // Not behind `posting`: a note with no answer holds no other word.
+  await note($)
   if (posting) return
   posting = true
-  let sent = false
   try {
-    await note($)
     // Those the news holds and those it would not take.
     let kept: string[] = []
     let own: string[] = []
     let all: string[] = []
     const gather = async () => {
-      kept = await read($, news).catch(() => [])
-      own = [...S.unsaid]
+      // Less what is on its way, as it was before the news is read: an answer may come meanwhile.
+      const flying = [...S.flying]
+      const held = await waited($, read($, news)).catch(() => [] as string[])
+      kept = without(held, flying)
+      own = without(S.unsaid, without(flying, held))
       all = [...kept, ...own]
     }
     const said = async () => {
-      const [k, n] = [kept.length, own.length]
-      S.unsaid = S.unsaid.slice(n)
-      if (k > 0) await update($, news, x => x.slice(k))
+      S.unsaid = without(S.unsaid, own)
+      if (kept.length > 0) await waited($, update($, news, x => without(x, kept)))
+    }
+    // Sent once: held till the engine answers, however long, for a wait that ends does not end the call.
+    const send = (words: string[], answer: Promise<unknown>, isTurn: boolean) => {
+      S.flying.push(...words)
+      if (isTurn) S.turning = true
+      void answer.catch(() => undefined).finally(() => {
+        S.flying = without(S.flying, words)
+        if (isTurn) S.turning = false
+      })
     }
     await gather()
     if (all.length === 0) return
@@ -319,15 +384,15 @@ export async function tell($: EngineInterface): Promise<void> {
     const { busy } = await getMe($)
     const win = await known($, now).catch(() => undefined)
     const r = win?.r ?? 0
-    const before = await read($, wakes)
+    const before = await waited($, read($, wakes))
     const used = Math.abs(before.r - r) <= SAME ? before.n : 0
     // After the last word of the queue nothing more begins a turn: it is read with the next request.
     if (!busy && used > WORDS) {
-      await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: all.join('\n') }] } })
-      await said()
+      send(all, append($, all.join('\n')).then(said, () => void (refused = now)), false)
       return
     }
-    if (!busy && now - S.woke < WAKE) return
+    // One turn of its own is asked for at a time: the next is counted by its answer.
+    if (!busy && (S.turning || now - S.woke < WAKE)) return
     // Past the last step nothing is told till the reset.
     if (win !== undefined && now < win.r && win.p >= SHUT) return
     const last = !busy && used === WORDS
@@ -335,20 +400,16 @@ export async function tell($: EngineInterface): Promise<void> {
       await giveUp($, now, r)
       await gather()
     }
-    sent = true
-    void submit($, all.join('\n'), busy)
-      .then(async taken => {
-        if (!taken) return void (refused = now)
-        if (!busy) {
-          S.woke = now
-          await update($, wakes, () => ({ r, n: used + 1 }))
-        }
-        await said()
-      })
-      .catch(() => undefined)
-      .finally(() => { posting = false })
+    send(all, submit($, all.join('\n'), busy).then(async taken => {
+      if (!taken) return void (refused = now)
+      if (!busy) {
+        S.woke = Math.max(S.woke, now)
+        await waited($, update($, wakes, w => (w.r > r + SAME ? w : { r, n: Math.max(Math.abs(w.r - r) <= SAME ? w.n : 0, used + 1) })))
+      }
+      await said()
+    }), !busy)
   } finally {
-    if (!sent) posting = false
+    posting = false
   }
 }
 
@@ -402,21 +463,21 @@ export async function began($: EngineInterface, text: string): Promise<void> {
 /** Names of tasks a conversation waits for and never will get: kept with it, to be told when it goes on. Another
  * conversation of the same process may still hold them in memory, so they say whose they are. */
 async function leftNames($: EngineInterface, of: string): Promise<string[]> {
-  const left = (await $.state.get({ plugin: 'rubaduck', key: 'left' } as const)).value
+  const left = (await waited($, $.state.get({ plugin: 'rubaduck', key: 'left' } as const))).value
   return left?.of === of ? left.names : []
 }
 async function keepLeft($: EngineInterface, of: string, names: string[]): Promise<void> {
-  await $.state.set({ plugin: 'rubaduck', key: 'left' } as const, { of, names }, { lasts: 'transcript' })
+  await waited($, $.state.set({ plugin: 'rubaduck', key: 'left' } as const, { of, names }, { lasts: 'transcript' }))
 }
 async function say($: EngineInterface, names: string[]): Promise<void> {
-  await $.session.append({ message: { type: 'user', content: [{ type: 'text', text: leftBehind(names) }] } })
+  await append($, leftBehind(names))
 }
 
 /** The conversation goes on: what it was left with is told, once. A `/resume` inside the process brings no
  * `session.start`, so each turn asks. */
 export async function resumed($: EngineInterface): Promise<void> {
-  if ((await $.state.get({ plugin: 'rubaduck', key: 'left' } as const)).value === undefined) return
-  const of = await $.session.id()
+  if ((await waited($, $.state.get({ plugin: 'rubaduck', key: 'left' } as const))).value === undefined) return
+  const of = await waited($, $.session.id())
   const names = await leftNames($, of)
   if (names.length === 0) return
   await say($, names)
@@ -448,5 +509,5 @@ export async function leave($: EngineInterface, reason: string, of: string): Pro
   }
   S.unsaid = []
   S.notes = []
-  await update($, news, () => [])
+  await waited($, update($, news, () => []))
 }

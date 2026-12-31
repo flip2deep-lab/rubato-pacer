@@ -166,8 +166,12 @@ async function auto($: any, on: any, kept: Record<string, unknown> = {}, first =
   on('agent.call', (_: any, e: any) => { seen.started.push(e); if (more.hang) return new Promise(() => {}); w.agents.push('q'); return { value: seen.answer } })
   on('ui.toast', (_: any, e: any) => { seen.toasts.push(e.text); return { value: undefined } })
   on('ui.status', (_: any, e: any) => { seen.line = e.text; return { value: undefined } })
-  on('session.append', (_: any, e: any, next: any) => { seen.notes.push(e); return next(e) })
-  const at = { sid: 's' }
+  const at = { sid: 's', denied: false }
+  on('session.append', (_: any, e: any, next: any) => {
+    if (at.denied) return { deny: 'not now' }
+    seen.notes.push(e)
+    return next(e)
+  })
   on('session.id', () => ({ value: at.sid }))
   w.limits = more.limits ?? limits(40, START + 3 * HOUR)
   w.agents = first
@@ -1978,6 +1982,19 @@ for (const reason of ['resume', 'clear'] as const) {
     expect([told().length, told()[0]!.includes('the long one'), seen.started.length]).toEqual([1, true, 0])
   })
 }
+
+test('names that `session.append` refuses are kept and told later', { options: { agents: 1 } }, async ($, on) => {
+  const { seen, agent, at } = await auto(any($), on)
+  const told = () => seen.notes.map(x => JSON.stringify(x.message)).filter(x => x.includes(LEFT))
+  await agent({ description: 'the long one' })
+  at.denied = true
+  await any($).session.end({ reason: 'unload', sessionId: 's', resume: { id: 's' } })
+  await any($).turn.start({ text: '', turnId: 't' })
+  at.denied = false
+  await any($).turn.start({ text: '', turnId: 't2' })
+  await any($).turn.start({ text: '', turnId: 't3' })
+  expect([told().length, told()[0]?.includes('the long one')]).toEqual([1, true])
+})
 
 // A pause over a spent limit does not let the queue into it.
 for (const [p, gone] of [[100, 0], [40, 2]] as const) {

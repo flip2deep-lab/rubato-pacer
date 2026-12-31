@@ -28,9 +28,19 @@ function world(on: any, kept: Record<string, unknown> = {}) {
     clock, agents: [] as string[], still: [] as string[], other: [] as object[], limits: [] as unknown[], turns: 0, told: [] as any[],
     get: (k: string): any => held.get(k),
     refuse: undefined as undefined | (() => boolean),
+    // While `silent`, words for Claude get no answer: each waits in `open` for the test to answer it.
+    silent: false, open: [] as { text: string; answer: (isTaken: boolean) => void }[],
+    // While `denied`, a plugin above refuses each `session.append`.
+    denied: false,
+    // Runs between the taking of the list of agents and its answer.
+    listing: undefined as undefined | (() => Promise<void>),
     keys: () => [...held.keys()],
   }
-  on('agent.list', () => ({ value: [...w.agents.map(id => ({ id, status: 'running' })), ...w.still.map(id => ({ id, status: 'waiting' })), ...w.other] }))
+  on('agent.list', async () => {
+    const value = [...w.agents.map(id => ({ id, status: 'running' })), ...w.still.map(id => ({ id, status: 'waiting' })), ...w.other]
+    await w.listing?.()
+    return { value }
+  })
   on('session.usage', () => ({ value: { startedAt: START, context: {}, rateLimits: w.limits } }))
   on('command.register', () => ({ value: { command: 'rubaduck' } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
@@ -40,6 +50,10 @@ function world(on: any, kept: Record<string, unknown> = {}) {
   on('turn.start', (_: any, e: any) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   on('prompt.submit', (_: any, e: any) => {
+    if (w.silent) return new Promise(done => void w.open.push({ text: e.text, answer: isTaken => {
+      if (!isTaken) return done({ drop: 'a stop stands' })
+      w.turns++; w.told.push(e); done({ text: e.text })
+    } }))
     if (w.refuse?.()) return { drop: 'a stop stands' }
     w.turns++; w.told.push(e); return { text: e.text }
   })
@@ -55,7 +69,7 @@ const any = (x: unknown) => x as any
 const CAL = { r: 0, b0: 8, s: [0, 0, 0, 0, 0] }
 const MIN = 60_000
 const NOW = START / MIN
-async function auto($: any, on: any, kept: Record<string, unknown> = {}, first = ['a'], more: { surfaces?: string[]; isInteractive?: boolean; hang?: boolean; limits?: unknown[]; refuse?: () => boolean; bash?: (e: any) => unknown; ask?: (e: any) => Promise<unknown> } = {}) {
+async function auto($: any, on: any, kept: Record<string, unknown> = {}, first = ['a'], more: { surfaces?: string[]; isInteractive?: boolean; hang?: boolean; limits?: unknown[]; refuse?: () => boolean; bash?: (e: any) => unknown; ask?: (e: any) => Promise<unknown>; call?: () => unknown } = {}) {
   const w = world(on, { cfg: { mode: 'auto' }, cal: CAL, ...kept })
   w.refuse = more.refuse
   const seen = { ran: [] as any[], started: [] as any[], told: w.told, toasts: [] as string[], line: '', notes: [] as any[], answer: { result: { status: 'async_launched', agentId: 'q' } } as any }
@@ -67,10 +81,15 @@ async function auto($: any, on: any, kept: Record<string, unknown> = {}, first =
   on('agent.spawn', () => ({ model: 'm', agentId: 'z' }))
   on('session.surfaces', () => ({ value: more.surfaces ?? ['desktop'] }))
   on('agent.limits', () => ({ value: { concurrent: 64, depth: 3, isBackgroundEnabled: true } }))
-  on('agent.call', (_: any, e: any) => { seen.started.push(e); if (more.hang) return new Promise(() => {}); w.agents.push('q'); return { value: seen.answer } })
+  on('agent.call', (_: any, e: any) => { seen.started.push(e); if (more.call) return more.call(); if (more.hang) return new Promise(() => {}); w.agents.push('q'); return { value: seen.answer } })
   on('ui.toast', (_: any, e: any) => { seen.toasts.push(e.text); return { value: undefined } })
   on('ui.status', (_: any, e: any) => { seen.line = e.text; return { value: undefined } })
-  on('session.append', (_: any, e: any, next: any) => { seen.notes.push(e); return next(e) })
+  on('session.append', (_: any, e: any, next: any) => {
+    seen.notes.push(e)
+    if (w.denied) return { deny: 'not now' }
+    if (!w.silent) return next(e)
+    return new Promise(done => void w.open.push({ text: e.message.content[0].text, answer: () => done(next(e)) }))
+  })
   w.limits = more.limits ?? limits(40, START + 3 * HOUR)
   w.agents = first
   await $.session.start({ ...START_SESSION, isInteractive: more.isInteractive ?? true })
@@ -563,6 +582,84 @@ test('the places of a late session do not make the queue stand with room', cap5,
   expect(w.get('win').aux.stood).toBe(0)
 })
 
+// СТ-7: an agent asked for is told to the others before it is asked for, and stays told till it is seen.
+// Past the two minutes a queue is believed for, and late besides.
+for (const age of [2.5, 10]) {
+  test(`an agent asked for by a session silent for ${age} minutes keeps its place`, { options: { agents: 1 } }, async ($, on) => {
+    const { agent } = await crowd(any($), on, 1, { 's:other': { ...mark(age, 0), c: 1, e: 1 } })
+    expect((await agent()).deny).toContain('Not an error')
+  })
+}
+const ownMark = (w: any) => w.get(w.keys().find((k: string) => k.startsWith('s:')) as string)
+test("an agent of Claude's is in the mark before it is asked for", { options: { agents: 3 } }, async ($, on) => {
+  let seenIn: unknown = 'never asked'
+  const { w, agent } = await auto(any($), on, { cal: CAL5 }, [], { ask: async (e: any) => (e.tool === 'Agent' && (seenIn = ownMark(w).c), { decision: 'allow' }) })
+  expect((await agent()).deny).toBe(undefined)
+  expect(seenIn).toBe(1)
+})
+test('an agent of the queue is in the mark before it is asked for', { options: { agents: 1 } }, async ($, on) => {
+  let store: any
+  let seenIn: unknown = 'never asked'
+  const call = () => { seenIn = ownMark(store).c; store.agents.push('q'); return { value: { result: { status: 'async_launched', agentId: 'q' } } } }
+  const { w, agent } = await auto(any($), on, { cal: CAL5 }, ['a'], { call })
+  store = w
+  expect((await agent()).deny).toContain('Not an error')
+  w.agents = []
+  await w.clock.advance(MIN)
+  expect(seenIn).toBe(1)
+})
+for (const how of ['refuses', 'does not answer'] as const) {
+  // Held only if the place has lapsed: in doubt nobody is, and the queue neither loses a task nor starts it twice.
+  test(`a store that ${how} the mark of an agent holds neither a call nor the queue`, { options: { agents: 1 } }, async ($, on) => {
+    let met = 0
+    on('store.set', { key: /^s:/ }, (_: any, e: any, next: any) => {
+      if (!e.value.c) return next(e)
+      met++
+      if (how === 'refuses') throw new Error('the store is down')
+      return new Promise(() => {})
+    })
+    const { w, agent, seen } = await auto(any($), on, { cal: CAL5 }, [])
+    const pass = async () => { for (let i = 0; i < 36; i++) await w.clock.advance(5_000) }
+    const one = agent()
+    await pass()
+    expect([(await one).deny, met > 0]).toEqual([undefined, true])
+    w.agents = ['a']
+    await pass()
+    expect((await agent({ description: 'next', prompt: 'next' })).deny).toContain('Not an error')
+    w.agents = []
+    await pass()
+    await pass()
+    expect(seen.started.length).toBe(1)
+  })
+}
+test('an agent born while the count is made is counted', { options: { agents: 1 } }, async ($, on) => {
+  let born: (() => void) | undefined
+  let isRacing = false
+  let store: any
+  const call = async () => {
+    await new Promise<void>(done => (born = done))
+    store.agents.push('q')
+    return { value: { result: { status: 'async_launched', agentId: 'q' } } }
+  }
+  const { w, agent } = await auto(any($), on, { cal: CAL5 }, ['a'], { call })
+  store = w
+  // The list is taken, then the agent is born and its call answered, and only then the list is heard.
+  w.listing = async () => {
+    if (!isRacing) return
+    isRacing = false
+    born!()
+    for (let i = 0; i < 200; i++) await null
+  }
+  expect((await agent()).deny).toContain('Not an error')
+  w.agents = []
+  // Past the minute its place is kept.
+  for (let i = 0; i < 4; i++) await w.clock.advance(MIN)
+  expect(born).toBeDefined()
+  isRacing = true
+  expect((await agent({ description: 'next', prompt: 'next' })).deny).toContain('Not an error')
+  expect(isRacing).toBe(false)
+})
+
 // М3-Н1: what the marks say while ListAgents is being asked.
 test('the marks are read after ListAgents has answered', cap5, async ($, on) => {
   const marks = shared(on)
@@ -815,4 +912,193 @@ test('the word of a queued agent that did not start is told, though the state ta
   w.agents = []
   for (let i = 0; i < 20; i++) await w.clock.advance(MIN)
   expect(failedRuns(w).length).toBe(1)
+})
+
+// В-1 of the review of 18f0b11: a wait that ended did not end the call, and the same words were sent again and again.
+const count = (list: { text: string }[], part: string) => list.filter(x => x.text.includes(part)).length
+async function failing($: any, on: any) {
+  const it = await auto($, on, {}, ['a'])
+  const pass = async (minutes: number) => {
+    for (let i = 0; i < minutes; i++) await it.w.clock.advance(MIN)
+  }
+  await $.turn.start({ text: '', turnId: 't1' })
+  await it.agent()
+  it.seen.answer = { deny: 'broken' }
+  it.w.silent = true
+  return { ...it, pass }
+}
+for (const minutes of [15, 60]) {
+  test(`no answer for ${minutes} minutes: the word of a refused task is sent once`, { options: { agents: 1 } }, async ($, on) => {
+    const { w, pass } = await failing(any($), on)
+    w.agents = []
+    await pass(minutes)
+    expect(count(w.open, 'could not be started')).toBe(1)
+  })
+}
+
+test('a new word goes at once and alone while another has no answer; late answers end both', { options: { agents: 1 } }, async ($, on) => {
+  let news: unknown
+  on('state.set', async (_: any, e: any, next: any) => {
+    if (e.key === 'news') news = e.value
+    return next(e)
+  })
+  const { w, agent, pass } = await failing(any($), on)
+  w.agents = []
+  await pass(3)
+  w.agents = ['a']
+  await agent({ description: 'second' })
+  w.agents = []
+  await pass(3)
+  expect(w.open.length).toBe(2)
+  expect(w.open[1]!.text).toContain('"second"')
+  expect(w.open[1]!.text).not.toContain('"look"')
+  for (const x of w.open) x.answer(true)
+  w.silent = false
+  await pass(10)
+  expect([w.open.length, w.told.length, (news as any).value]).toEqual([2, 2, []])
+})
+
+test('a word refused late is sent again, once', { options: { agents: 1 } }, async ($, on) => {
+  const { w, pass } = await failing(any($), on)
+  w.agents = []
+  await pass(20)
+  expect(w.open.length).toBe(1)
+  w.silent = false
+  w.open[0]!.answer(false)
+  await pass(10)
+  expect(count(w.told, 'could not be started')).toBe(1)
+})
+
+test('a dropped task is read once however long `session.append` is silent; the next one goes meanwhile', { options: { agents: 1 } }, async ($, on) => {
+  const { w, seen, agent, say } = await auto(any($), on, {}, ['a'])
+  await agent({ description: 'one', prompt: 'one' })
+  await agent({ description: 'two', prompt: 'two' })
+  w.silent = true
+  void say('drop 1')
+  for (let i = 0; i < 20; i++) await w.clock.advance(MIN)
+  expect(count(w.open, '"one"')).toBe(1)
+  void say('drop 1')
+  await w.clock.advance(2_000)
+  expect(w.open.length).toBe(2)
+  expect(w.open[1]!.text).not.toContain('"one"')
+  w.silent = false
+  for (const x of w.open) x.answer(true)
+  for (let i = 0; i < 10; i++) await w.clock.advance(MIN)
+  expect(seen.notes.length).toBe(2)
+})
+
+test('after the last word, what `session.append` does not answer is not sent again', { options: { agents: 1 } }, async ($, on) => {
+  const { w, seen, say, measure, agent } = await auto(any($), on, { cal: CAL5 }, [])
+  seen.answer = { deny: 'no such agent' }
+  const fail = async (name: string) => {
+    w.agents = ['x']
+    await measure()
+    await agent({ description: name })
+    w.agents = []
+    await measure()
+    await w.clock.advance(31 * MIN)
+  }
+  for (let i = 1; i <= 4; i++) await fail(`task ${i}`)
+  await say('auto')
+  w.silent = true
+  await fail('more')
+  for (let i = 0; i < 30; i++) await w.clock.advance(MIN)
+  expect([w.told.length, count(w.open, '"more"')]).toEqual([4, 1])
+})
+
+// Н-1: the write of what left the queue was given up, the task went back to it, and then the write landed.
+test('a late write of what left the queue takes nothing from it after a reload', { options: { agents: 1 } }, async ($, on) => {
+  let isDown = false
+  let land: undefined | (() => Promise<unknown>)
+  let isLanded = false
+  on('state.set', async (_: any, e: any, next: any) => (e.key === 'held' && isDown ? { deny: 'down' } : next(e)))
+  on('store.set', { key: /^off:/ }, (_: any, e: any, next: any) => {
+    if (!isDown || isLanded) return next(e)
+    if (land) return { deny: 'down' }
+    return new Promise(done => void (land = async () => done(await next(e))))
+  })
+  const { w, seen, agent, say } = await auto(any($), on, {}, ['a'])
+  await agent()
+  isDown = true
+  w.agents = []
+  for (let i = 0; i < 8; i++) await w.clock.advance(MIN)
+  expect(seen.started.length).toBe(0)
+  isLanded = true
+  await land!()
+  await w.clock.advance(2_000)
+  w.agents = ['a']
+  isDown = false
+  await any($).session.start(START_SESSION)
+  await w.clock.advance(2_000)
+  expect(await say('')).toContain('look')
+})
+
+// Н-3 of the second look at 3c2bc14: a write of the news that lands after its wait must not say the word twice.
+const times = (list: { text: string }[], part: string) => list.map(x => x.text).join().split(part).length - 1
+for (const [when, isRefused] of [['before it is said', true], ['after it is said', false]] as const) {
+  for (const lands of [true, false]) {
+    test(`a write of the news that ${lands ? 'lands' : 'fails'} late, ${when}: the word is said once`, { options: { agents: 1 } }, async ($, on) => {
+      let held: undefined | (() => Promise<unknown>)
+      let isSlow = false
+      on('state.set', async (_: any, e: any, next: any) => {
+        if (e.key !== 'news' || !isSlow || held) return next(e)
+        return new Promise(done => void (held = async () => done(lands ? await next(e) : { deny: 'down' })))
+      })
+      let isDropped = isRefused
+      const { w, seen, agent } = await auto(any($), on, {}, ['a'], { refuse: () => isDropped })
+      const pass = async (minutes: number) => {
+        for (let i = 0; i < minutes; i++) await w.clock.advance(MIN)
+      }
+      await any($).turn.start({ text: '', turnId: 't1' })
+      await agent()
+      seen.answer = { deny: 'broken' }
+      isSlow = true
+      w.agents = []
+      await pass(10)
+      await held!()
+      await w.clock.advance(2_000)
+      isDropped = false
+      await pass(20)
+      expect(times(w.told, '"look"')).toBe(1)
+    })
+  }
+}
+
+// Н-4: `session.append` that a plugin above refuses resolves to `{ deny }`: nothing was read.
+test('a note refused by `session.append` is tried again, once a minute at most', { options: { agents: 1 } }, async ($, on) => {
+  const { w, seen, agent, say, measure } = await auto(any($), on, {}, ['a'])
+  await agent()
+  w.denied = true
+  await say('drop 1')
+  for (let i = 0; i < 4; i++) await measure(41 + i)
+  expect(seen.notes.length).toBe(1)
+  for (let i = 0; i < 10; i++) await w.clock.advance(MIN)
+  expect(seen.notes.length).toBeGreaterThan(2)
+  expect(seen.notes.length).toBeLessThan(12)
+  w.denied = false
+  const tries = seen.notes.length
+  for (let i = 0; i < 10; i++) await w.clock.advance(MIN)
+  expect(seen.notes.length).toBe(tries + 1)
+})
+
+test('after the last word, a word `session.append` refuses is tried again till it is read', { options: { agents: 1 } }, async ($, on) => {
+  const { w, seen, say, measure, agent } = await auto(any($), on, { cal: CAL5 }, [])
+  seen.answer = { deny: 'no such agent' }
+  const fail = async (name: string) => {
+    w.agents = ['x']
+    await measure()
+    await agent({ description: name })
+    w.agents = []
+    await measure()
+    await w.clock.advance(31 * MIN)
+  }
+  for (let i = 1; i <= 4; i++) await fail(`task ${i}`)
+  await say('auto')
+  w.denied = true
+  await fail('more')
+  w.denied = false
+  const tries = seen.notes.length
+  for (let i = 0; i < 30; i++) await w.clock.advance(MIN)
+  expect([w.told.length, seen.notes.length]).toEqual([4, tries + 1])
+  expect(JSON.stringify(seen.notes.at(-1))).toContain('more')
 })

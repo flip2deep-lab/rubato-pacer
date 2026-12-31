@@ -10,7 +10,7 @@ import { isHist } from './shape'
 import type { Win } from './shape'
 import { S, free, getMe, known, submit, verdict } from './state'
 import type { Cfg } from './state'
-import { load, swap } from './store'
+import { load, swap, waited } from './store'
 import { isWeekNear, rung } from './why'
 
 /** Silent minutes after the reset before the conversation is asked to go on. */
@@ -24,8 +24,7 @@ const NONE: Said = { r: 0, said: 0, full: false, week: 0, out: 0, toast: 0 }
 const marks = atom({ plugin: 'rubaduck', key: 'steps' } as const, NONE, { shape: 'steps-2' })
 
 type Turns = { r: number; n: number }
-/** Letters on their way, by kind, and the minute one was last refused. */
-const sending = new Set<string>()
+/** The minute a letter was last refused. */
 let refused = -Infinity
 
 const isTurns = (x: unknown): x is Turns =>
@@ -70,11 +69,12 @@ async function untake($: EngineInterface, r: number): Promise<void> {
  * while Rubaduck has any left in the window of `r`; the last one, to stop, is not of those few and needs none. `told` marks it once it has entered; refused, it is tried again,
  * a minute later at the soonest. */
 async function tell($: EngineInterface, kind: string, text: string, r: number, now: number, told: (m: Said) => Said): Promise<void> {
-  if (sending.has(kind) || now - refused < 1) return
+  if (S.letters.has(kind) || now - refused < 1) return
   const { busy } = await getMe($)
   const counted = !busy && kind !== 'stop'
   if (counted && !(await turnFor($, r))) return
-  sending.add(kind)
+  S.letters.add(kind)
+  // Held till the engine answers: a wait that ends does not end the call, and the letter would go twice.
   void submit($, text, busy)
     .then(async taken => {
       if (!taken) {
@@ -83,23 +83,24 @@ async function tell($: EngineInterface, kind: string, text: string, r: number, n
         return
       }
       if (counted) S.did[2] += 1
-      if (!busy) S.woke = now
-      await update($, marks, told)
+      if (!busy) S.woke = Math.max(S.woke, now)
+      // An answer that came very late says nothing of a window begun since.
+      await waited($, update($, marks, m => (m.r > r + SAME ? m : told(m))))
     })
     .catch(() => undefined)
-    .finally(() => sending.delete(kind))
+    .finally(() => S.letters.delete(kind))
 }
 
 async function step($: EngineInterface, how: Cfg, now: number, n: number): Promise<void> {
   if (S.off) return
   // Out of `auto` nothing is to be gone on with: the word is taken back.
-  if (how.mode !== 'auto' && (await read($, marks)).said > 0) await update($, marks, m => ({ ...m, said: 0 }))
+  if (how.mode !== 'auto' && (await waited($, read($, marks))).said > 0) await waited($, update($, marks, m => ({ ...m, said: 0 })))
   if (how.mode === 'log') return
   const win = await known($, now)
-  const old = await read($, marks)
+  const old = await waited($, read($, marks))
   const mark = { ...old }
   const { busy, ended = 0 } = await getMe($)
-  const agents = (await $.agent.list()).some(x => x.status === 'running')
+  const agents = (await waited($, $.agent.list())).some(x => x.status === 'running')
   const auto = !free(how, now)
   const same = win !== undefined && Math.abs(mark.r - win.r) <= SAME
   // A percent that fell inside its window began a new one: the steps of the old one are not its.
@@ -151,7 +152,7 @@ async function step($: EngineInterface, how: Cfg, now: number, n: number): Promi
   }
   // Only what changed here: a letter taken meanwhile has marked itself.
   const changed = Object.entries(mark).filter(([k, x]) => old[k as keyof Said] !== x)
-  if (changed.length > 0) await update($, marks, m => ({ ...m, ...Object.fromEntries(changed) }))
+  if (changed.length > 0) await waited($, update($, marks, m => ({ ...m, ...Object.fromEntries(changed) })))
 }
 
 /** The end of a look. What fails here does not fail the look: the queue goes on. */

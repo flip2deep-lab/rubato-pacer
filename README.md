@@ -1,10 +1,12 @@
+<p align="center"><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.zh.md">简体中文</a></p>
+
 <h1 align="center">Rubaduck</h1>
 
 <p align="center"><b>Keeps Claude Code’s background agents within your five-hour limit.</b><br>
 See how many agents still fit, let the rest wait in a queue, and watch them work as ducks.</p>
 
 <p align="center">
-<img alt="version 0.3.0, test version" src="https://img.shields.io/badge/version-0.3.0%20test-blue">
+<img alt="version 0.3.1, test version" src="https://img.shields.io/badge/version-0.3.1%20test-blue">
 <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-green"></a>
 <img alt="Claude Code 2.1.333 or newer" src="https://img.shields.io/badge/Claude%20Code-2.1.333%2B-orange">
 </p>
@@ -13,7 +15,7 @@ See how many agents still fit, let the rest wait in a queue, and watch them work
 
 <p align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/ducks-dark.svg">
-  <img alt="A drawing of the prompt with the ducks standing on it and the line below it: 40% used, 85% at the reset, 2 agents here, 4 in all, 3 sessions" src="docs/ducks-light.svg" width="640">
+  <img alt="A drawing of the prompt in the desktop app with the ducks standing on it: 3 sessions and 4 agents" src="docs/ducks-light.svg" width="640">
 </picture></p>
 
 > [!NOTE]
@@ -27,14 +29,14 @@ It is for people with a Claude plan that has a five-hour limit, such as Pro or M
 
 ## What you get
 
-- **A line that is always there:** `here 2 · all 4 · sessions 3`, the agents in this session and in all, and the open sessions. In `manual` and `auto` it begins with the limit, used now and forecast at the reset: `40% → 85% at reset`.
+- **A line with the counts, in a terminal and VS Code:** `here 2 · all 4 · sessions 3`, the agents in this session and in all, and the open sessions. In a terminal, in `manual` and `auto`, it begins with the limit, used now and forecast at the reset: `40% → 85% at reset`. The desktop app has no such line: it has the ducks, and `/rubaduck` gives the numbers.
 - **Advice with its reason:** how many more agents fit, or why to add none.
 - **A queue in `auto`:** a new background agent that does not fit waits. Rubaduck starts it later, unchanged.
-- **A word before the limit:** in `auto`, Claude is asked to save the work when the forecast says the limit will run out.
-- **A date for the week:** when the weekly limit would be reached at the pace of the last day.
-- **Ducks:** each session is a duck with a band on its wing, and its agents stand beside it. In the desktop app they stand on the edge of the prompt; a terminal shows text only.
+- **A word before the limit:** in `auto`, while agents work, Claude is asked to save the work when the forecast says the limit will run out.
+- **A date for the week:** when the week would reach its stop (98%) at the pace of the last day, if that is before its reset.
+- **Ducks:** each session is a duck with a band on its wing, and its agents stand beside it. In the desktop app they stand on the edge of the prompt, in VS Code above it; a terminal shows text only.
 
-`≈` marks what Rubaduck estimated itself.
+`≈` marks what Rubaduck estimated itself; the forecast after `→` in the status line is its estimate too.
 
 ## Install
 
@@ -52,7 +54,7 @@ Coming from Rubato, the earlier name of this plugin? Remove it first with `claud
 
 ## The first minute
 
-Start a new session. Rubaduck is in `log` mode: it records and holds nobody, and it starts no model turn. The line at the bottom reads `here 0 · all 0 · sessions 1`. Type `/rubaduck`:
+Start a new session. Rubaduck is in `log` mode: it records and holds nobody, and it starts no model turn. A terminal and VS Code show `here 0 · all 0 · sessions 1`; the desktop app shows a sleeping duck on the prompt. Type `/rubaduck`:
 
 ```
 Rubaduck: log (records only)
@@ -103,12 +105,12 @@ Claude Code itself (since 2.1.234) can continue a session after the limit resets
 | Command | What it does |
 |---|---|
 | `/rubaduck` | what is used, how many agents run, what waits |
-| `/rubaduck report` | the record so far: windows by mode, forecast error, what the queue did |
+| `/rubaduck report` | the record so far: windows by mode, forecast error (reckoned over the hours then really worked), what the queue did |
 | `/rubaduck pause [minutes]` | let the queue go and hold nobody for a while (60 minutes if not said) |
 | `/rubaduck run N`, `/rubaduck drop N` | start or remove one queued agent |
 | `/rubaduck plan <file>`, `/rubaduck plan off` | name the task list you agreed to, to be reminded of it; let it go |
 | `/rubaduck chart` | what was left at each reset |
-| `/rubaduck room on` or `off` | the ducks over the prompt; with `off` the desktop app has them in the bottom line |
+| `/rubaduck room on` or `off` | the ducks in the desktop app and VS Code; `off` takes them away |
 | `/rubaduck share [file]` | numbers only, to attach to a report; nothing is sent |
 | `/rubaduck forget` | erase what Rubaduck has stored |
 
@@ -120,7 +122,7 @@ Settings (`claude plugin configure rubaduck@rubaduck` lists them): goal at the r
 
 | What | State |
 |---|---|
-| Tests | all 667 pass on Claude Code 2.1.333 and 2.1.358, Linux |
+| Tests | all 698 pass on Claude Code 2.1.333 and 2.1.358, Linux |
 | Simulated windows | 2,400, results below |
 | `log` and `manual` | used live in the earlier versions, on Linux |
 | `auto`, compared with real windows | **not yet** |
@@ -150,7 +152,7 @@ The plugin’s own code ran against made-up work, with the reported percent some
 - Agents of a session without the plugin are not seen. The session itself is counted as `unseen`.
 - Sessions of another settings folder and work on other computers are not counted.
 - The percent comes from Claude Code and may lag. Running agents can take a window above the goal.
-- If Claude Code stops answering while Rubaduck starts a queued agent, the queue stands still until Claude Code is restarted. A fix is next on the [roadmap](ROADMAP.md).
+- A session that gives no sign of life for 72 minutes is taken for closed: agents of it that still run drop out of the count, and as many new ones may start. When Claude Code cannot list the open sessions, this happens after 12 minutes.
 
 ## Turn it off, remove it
 

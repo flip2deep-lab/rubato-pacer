@@ -39,4 +39,5 @@ All in `hooks/`; the tests sit beside it.
 | `text.ts`, `words.ts`, `report.ts`, `share.ts` | what a person reads |
 | `screen.tsx`, `chart.ts`, `room.tsx`, `perch.tsx`, `ducks.ts` | the status line, the chart, the ducks |
 | `stress.ts` | the generator of the stress tests |
+| `stress-common.ts` | what the files of the stress tests, `stress-*.test.ts`, share |
 | `hooks.json` | loads the module; the line for an old Claude Code |

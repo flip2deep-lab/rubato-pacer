@@ -122,7 +122,7 @@ describe('when auto goes back to log', () => {
 /** The store of a session, as the look reads and writes it. */
 function store(kept: Record<string, unknown>) {
   const held = new Map(Object.entries(kept))
-  const $ = any({ store: {
+  const $ = any({ clock: { after: () => ({ cancel: () => {} }) }, store: {
     get: async (k: string, o?: object) => (o ? { value: held.get(k), version: 1 } : held.get(k)),
     set: async (k: string, v: unknown) => { held.set(k, v); return { isSet: true } },
   } })

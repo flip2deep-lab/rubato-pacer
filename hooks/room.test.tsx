@@ -7,15 +7,17 @@ const START = Date.UTC(2030, 0, 7, 9)
 const MIN = 60_000
 const any = (x: unknown) => x as any
 type Agent = { id: string; status: string; model?: string }
-type World = { agents?: Agent[]; kept?: Record<string, unknown>; others?: number; refused?: boolean; options?: object }
+type World = { agents?: Agent[]; kept?: Record<string, unknown>; others?: number; refused?: boolean; options?: object; limits?: object[] }
 
-/** Beneath the plugin, with the ducks sent to the footer unless `kept` says else: a clock, a store, agents and the other sessions Claude Code lists. */
+/** Beneath the plugin: a clock, a store, agents and the other sessions Claude Code lists. */
 async function open($: any, on: any, more: World = {}) {
   const clock = mock.clock(on, { now: START })
-  mock.store(on, { room: { on: false }, ...more.kept })
+  const written: { say?: any } = {}
+  on('store.set', { key: /^say$/ }, async (_: any, e: any, next: any) => { written.say = e.value; return next(e) })
+  mock.store(on, { ...more.kept })
   const w = { clock, agents: more.agents ?? [], others: more.others, line: '' }
   on('agent.list', () => ({ value: w.agents }))
-  on('session.usage', () => ({ value: { startedAt: START, context: {}, rateLimits: [] } }))
+  on('session.usage', () => ({ value: { startedAt: START, context: {}, rateLimits: more.limits ?? [] } }))
   on('command.register', () => ({ value: { command: 'rubaduck' } }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('session.state', (_: any, e: any) => ({ status: e.status }))
@@ -35,7 +37,7 @@ async function open($: any, on: any, more: World = {}) {
     return out
   }
   await say()
-  return { ...w, w, say }
+  return { ...w, w, say, written }
 }
 
 const beat = (n: number, still = 0, ago = 0, m = 0) => ({ t: START / MIN - ago, m, n, still, by: [] })
@@ -68,8 +70,15 @@ const counted = (svg: string) => ducks(svg).length + Number(/class="plus(\d+)"/.
 /** `sessions` and `all` of the text, and those finished or failed. */
 const said = (text: string) => [/sessions (\d+)/, /all (\d+)/, /finished (\d+)/, /failed (\d+)/]
   .reduce((n, x) => n + Number(x.exec(text)?.[1] ?? 0), 0)
+/** The ducks handed to the prompt's edge in the app, named as those of a drawing: all of them, not only the ones that fit. */
+async function herd($: any): Promise<string[]> {
+  const { given } = await stand($)
+  return given.props.flock.flatMap((q: any) => [`session ${q.state}`, ...q.agents.map((d: any) => `agent ${d.k} ${d.s}`)])
+}
+/** The numbers in words, as VS Code has them above its prompt. */
+const told = async ($: any) => (await draw($, BAND(), 'vscode')).text!
 
-test('the line: a session and its agents by their ages, the numbers beside them', async ($, on) => {
+test('a session and its agents by their ages, the numbers beside them', async ($, on) => {
   await open(any($), on, {
     agents: [
       { id: 'h', status: 'running', model: 'claude-haiku-4-5' }, { id: 's', status: 'waiting', model: 'claude-sonnet-4-5' },
@@ -77,56 +86,44 @@ test('the line: a session and its agents by their ages, the numbers beside them'
       { id: 'u', status: 'running', model: 'some-other-model' },
     ],
   })
-  const { svg, text } = await draw(any($), FOOT)
-  expect(ducks(svg!.source)).toEqual(['session work', 'agent haiku working', 'agent sonnet waiting', 'agent opus arrived', 'agent fable working', 'agent sonnet working'])
+  expect(await herd(any($))).toEqual(['session work', 'agent haiku working', 'agent sonnet waiting', 'agent opus arrived', 'agent fable working', 'agent sonnet working'])
+  const { svg, text } = await draw(any($), BAND(), 'vscode')
   expect(text).toBe('here 5 · all 5 · sessions 1')
   expect(svg!.alt).toBe(text)
-  expect(svg!.height).toBe(18)
-})
-
-test('a narrow window gets the line at 16 px', async ($, on) => {
-  await open(any($), on, { agents: agents(1) })
-  expect((await draw(any($), FOOT, 'desktop', { columns: 80, rows: 30 })).svg!.height).toBe(16)
-  expect((await draw(any($), FOOT, 'desktop', { columns: 180, rows: 30 })).svg!.height).toBe(18)
 })
 
 test('a finished and a failed one stay a minute, a stopped one leaves at once', async ($, on) => {
   const s = await open(any($), on, { agents: agents(3) })
   s.w.agents = [{ id: 'a0', status: 'completed' }, { id: 'a1', status: 'failed' }, { id: 'a2', status: 'killed' }]
   await s.say()
-  const now = await draw(any($), FOOT)
-  expect(ducks(now.svg!.source)).toEqual(['session sleep', 'agent opus done', 'agent opus failed'])
-  expect(now.text).toBe('here 0 · all 0 · sessions 1 · finished 1 · failed 1')
-  expect(counted(now.svg!.source)).toBe(said(now.text!))
+  expect(await herd(any($))).toEqual(['session sleep', 'agent opus done', 'agent opus failed'])
+  const now = await told(any($))
+  expect(now).toBe('here 0 · all 0 · sessions 1 · finished 1 · failed 1')
+  expect((await herd(any($))).length).toBe(said(now))
   // By its own clock, with no look asked for.
   await s.clock.advance(70_000)
-  const later = await draw(any($), FOOT)
-  expect(ducks(later.svg!.source)).toEqual(['session sleep'])
-  expect(later.text).toBe('here 0 · all 0 · sessions 1')
+  expect(await herd(any($))).toEqual(['session sleep'])
+  expect(await told(any($))).toBe('here 0 · all 0 · sessions 1')
 })
 
 test('one that had ended before it was seen at work is not drawn', async ($, on) => {
   await open(any($), on, { agents: [{ id: 'old', status: 'completed' }] })
-  expect(ducks((await draw(any($), FOOT)).svg!.source)).toEqual(['session sleep'])
+  expect(await herd(any($))).toEqual(['session sleep'])
 })
 
 test('other sessions: ordinary ducks, asleep with nobody, pale when unseen', async ($, on) => {
-  const s = await open(any($), on, {
+  await open(any($), on, {
     agents: agents(1), others: 4,
     kept: { 's:busy': beat(1, 1), 's:quiet': beat(0), 's:talks': beat(0, 0, 0, 1), 's:old': beat(2, 0, 20) },
   })
-  const { svg, text } = await draw(any($), FOOT)
+  const { svg, text } = await draw(any($), BAND(), 'vscode')
   expect(text).toBe('here 1 · all 3 · sessions 5 · unseen 1')
-  // Six places: the five sessions first, the one left to the first agent in turn.
-  expect(ducks(svg!.source)).toEqual(['session work', 'agent opus working', 'session work', 'session sleep', 'session work', 'session unseen'])
-  expect(counted(svg!.source)).toBe(said(text!))
-  // The room has places for all.
-  await s.say('room on')
-  const band = await draw(any($), BAND(), 'vscode')
-  expect(ducks(band.svg!.source)).toEqual([
+  expect(ducks(svg!.source)).toEqual([
     'session work', 'agent opus working', 'session work', 'agent sonnet working', 'agent sonnet waiting',
     'session sleep', 'session work', 'session unseen',
   ])
+  expect(await herd(any($))).toEqual(ducks(svg!.source))
+  expect(counted(svg!.source)).toBe(said(text!))
 })
 
 // 3-Н-1: one rule of freshness for the text and the ducks.
@@ -134,27 +131,25 @@ for (const [name, ago] of [['late', 5], ['of the future', -60]] as const) {
   test(`a mark ${name} is a pale duck, and its agents are nobody else's`, async ($, on) => {
     // By its key the old one comes first.
     await open(any($), on, { others: 2, options: {}, kept: { 's:a': beat(2, 0, ago), 's:b': beat(1) } })
-    const { svg, text } = await draw(any($), FOOT)
-    expect(text).toBe('here 0 · all 1 · sessions 3 · unseen 1')
-    expect(ducks(svg!.source)).toEqual(['session sleep', 'session work', 'agent sonnet working', 'session unseen'])
+    expect(await told(any($))).toBe('here 0 · all 1 · sessions 3 · unseen 1')
+    expect(await herd(any($))).toEqual(['session sleep', 'session work', 'agent sonnet working', 'session unseen'])
   })
 }
 
 test('unseen 1: one pale duck', async ($, on) => {
   await open(any($), on, { others: 1 })
-  const { svg, text } = await draw(any($), FOOT)
-  expect(text).toBe('here 0 · all 0 · sessions 2 · unseen 1')
-  expect(ducks(svg!.source)).toEqual(['session sleep', 'session unseen'])
+  expect(await told(any($))).toBe('here 0 · all 0 · sessions 2 · unseen 1')
+  expect(await herd(any($))).toEqual(['session sleep', 'session unseen'])
 })
 
 // With no list from Claude Code an old mark is still a session: counted among them, and drawn.
 for (const [name, refused] of [['is refused', true], ['answers in another shape', false]] as const) {
   test(`ListAgents ${name}: the unseen one is among the sessions and the ducks`, async ($, on) => {
     await open(any($), on, { refused, agents: agents(1), kept: { 's:fresh': beat(0), 's:old': beat(2, 0, 20) } })
-    const { svg, text } = await draw(any($), FOOT)
+    const text = await told(any($))
     expect(text).toBe('here 1 · all 1 · sessions 3 · unseen 1')
-    expect(ducks(svg!.source)).toEqual(['session work', 'agent opus working', 'session sleep', 'session unseen'])
-    expect(counted(svg!.source)).toBe(said(text!))
+    expect(await herd(any($))).toEqual(['session work', 'agent opus working', 'session sleep', 'session unseen'])
+    expect((await herd(any($))).length).toBe(said(text))
   })
 }
 
@@ -165,11 +160,9 @@ describe('the ducks are as many as the text says', () => {
         // Half of the agents here, the rest with the second session.
         const here = sessions === 1 ? n : Math.ceil(n / 2)
         const kept = Object.fromEntries(Array.from({ length: sessions - 1 }, (_, i) => [`s:p${i}`, beat(i === 0 ? n - here : 0)]))
-        const s = await open(any($), on, { agents: agents(here), kept, others: sessions - 1 })
-        const line = await draw(any($), FOOT)
-        expect(line.text).toBe(`here ${here} · all ${n} · sessions ${sessions}`)
-        expect(counted(line.svg!.source)).toBe(sessions + n)
-        await s.say('room on')
+        await open(any($), on, { agents: agents(here), kept, others: sessions - 1 })
+        expect(await told(any($))).toBe(`here ${here} · all ${n} · sessions ${sessions}`)
+        expect((await herd(any($))).length).toBe(sessions + n)
         const band = await draw(any($), BAND(), 'vscode')
         if (n === 0) expect(band.svg).toBe(undefined)
         else {
@@ -189,6 +182,8 @@ test('the terminal gets text and no Svg, VS Code the room with the text, mobile 
   expect(term.tree).not.toContain('Svg')
   // The status line says it there; the footer adds nothing.
   expect(term.text).toBe(undefined)
+  // VS Code has no status line: the footer's words are as they were.
+  expect((await draw(any($), FOOT, 'vscode')).text).toBe('here 2 · all 2 · sessions 1')
   expect((await draw(any($), BAND(), 'terminal')).tree).not.toContain('Svg')
   const code = await draw(any($), BAND(), 'vscode')
   expect(code.svg!.height).toBe(20)
@@ -237,11 +232,9 @@ test('in the desktop app the ducks stand on the edge of the prompt, with no stri
     expect(q.left).toBeGreaterThanOrEqual(0)
     expect(q.left + q.width).toBeLessThanOrEqual(given.width + 0.01)
   }
-  // Nothing above the prompt, and the footer has the numbers alone.
+  // Nothing above the prompt, and nothing at the bottom.
   expect((await draw(any($), BAND())).tree).not.toContain('sessions')
-  const foot = await draw(any($), FOOT)
-  expect(foot.svg).toBe(undefined)
-  expect(foot.text).toBe('here 2 · all 2 · sessions 2')
+  expect((await draw(any($), FOOT)).tree).not.toContain('sessions')
 })
 
 test('alone and with no agents, one duck sleeps on the prompt', async ($, on) => {
@@ -292,14 +285,64 @@ test('they move, but not for one who asked for less motion or looks elsewhere', 
   await ui.unmount()
 })
 
-// Seen live: beside the app's own buttons the footer had no width left, and its ducks shrank to nothing.
-test('with the room off the ducks are in the footer, keep their width, and the text gives way', async ($, on) => {
-  await open(any($), on, { others: 1, kept: { 's:other': beat(0) } })
-  expect((await stand(any($))).given).toBe(undefined)
-  const foot = await draw(any($), FOOT)
-  expect(ducks(foot.svg!.source)).toEqual(['session sleep', 'session sleep'])
-  expect(foot.tree).toContain('"flexShrink":0')
-  expect(foot.tree).toContain('truncate-end')
+for (const on_ of [true, false]) {
+  test(`in the app nothing of the plugin stands at the bottom, with the room ${on_ ? 'on' : 'off'}; another's stays`, async ($, on) => {
+    on('ui.render', { component: 'SessionMode' }, (inner: any, e: any) => {
+      const { Text } = inner.ui.resolve(e)
+      return <Text>of another plugin</Text>
+    })
+    // More ducks than any strip had places: no «+N» either.
+    await open(any($), on, { agents: agents(8), others: 3, kept: { room: { on: on_ } } })
+    const foot = await draw(any($), FOOT)
+    expect(foot.svg).toBe(undefined)
+    expect(foot.tree).toContain('of another plugin')
+    expect(foot.tree).not.toContain('sessions')
+    expect(foot.tree).not.toContain('here')
+    expect(foot.tree).not.toContain('+')
+  })
+}
+
+const FIVE = [{ kind: 'five_hour', percentUsed: 10, resetsAt: new Date(START + 180 * MIN).toISOString() }]
+
+test('once the app has drawn there is no status line either; a script still reads its line', async ($, on) => {
+  const s = await open(any($), on, { agents: agents(2), limits: FIVE, kept: { cfg: { mode: 'manual' } } })
+  expect(s.w.line).toContain('here 2')
+  await draw(any($), FOOT)
+  expect(s.w.line).toBe(undefined)
+  s.w.agents = agents(3)
+  await s.say()
+  expect(s.w.line).toBe(undefined)
+  expect(s.written.say.line).toContain('here 3')
+})
+
+test('a terminal that draws the session keeps its status line, though the app draws it too', async ($, on) => {
+  const s = await open(any($), on, { agents: agents(2) })
+  await draw(any($), FOOT)
+  await draw(any($), FOOT, 'terminal')
+  await s.say()
+  expect(s.w.line).toContain('here 2')
+})
+
+// СТ-13 of the plan: the terminal was closed, and the line stayed in the app till a reload.
+test('a terminal that left the session takes the status line with it; an idle one keeps it', async ($, on) => {
+  let surfaces: ('terminal' | 'desktop')[] = ['terminal', 'desktop']
+  on('session.surfaces', () => ({ value: surfaces }))
+  const s = await open(any($), on, { agents: agents(2) })
+  await draw(any($), FOOT)
+  await draw(any($), FOOT, 'terminal')
+  await s.say()
+  // Idle for half an hour: nothing draws the terminal anew, and its line stays.
+  for (let i = 0; i < 30; i++) {
+    await s.clock.advance(MIN)
+    expect(s.w.line).toContain('here 2')
+  }
+  surfaces = ['desktop']
+  await s.say()
+  expect(s.w.line).toBe(undefined)
+  surfaces = ['terminal', 'desktop']
+  await draw(any($), FOOT, 'terminal')
+  await s.say()
+  expect(s.w.line).toContain('here 2')
 })
 
 test('a survey or a question above the prompt is more important than the room', async ($, on) => {
@@ -339,34 +382,30 @@ test('what another plugin has beside the prompt stays there with the ducks', asy
   expect(tree.indexOf('"anchor":"above"') < tree.indexOf('of another plugin')).toBe(true)
 })
 
-test('/rubaduck room off sends the ducks to the footer; it is remembered, on brings them back', async ($, on) => {
+test('/rubaduck room off takes the ducks away; it is remembered, on brings them back', async ($, on) => {
   const s = await open(any($), on, { agents: agents(2), kept: ON })
-  await s.say('room off')
+  expect(await s.say('room off')).toBe('Ducks over the prompt: off. Back: /rubaduck room on')
   expect((await stand(any($))).given).toBe(undefined)
-  expect((await draw(any($), FOOT)).svg).toBeDefined()
+  expect((await draw(any($), FOOT)).svg).toBe(undefined)
   // A later look reads it again.
   s.w.agents = agents(3)
   await s.say()
   expect((await stand(any($))).given).toBe(undefined)
   await s.say('room on')
   expect((await stand(any($))).given).toBeDefined()
-  expect((await draw(any($), FOOT)).svg).toBe(undefined)
   expect(await s.say('room')).toContain('Usage:')
 })
 
 test('the choice kept in the store holds from the first look', async ($, on) => {
   await open(any($), on, { agents: agents(2), kept: { room: { on: false } } })
   expect((await stand(any($))).given).toBe(undefined)
-  expect((await draw(any($), FOOT)).svg).toBeDefined()
 })
 
 for (const mode of ['log', 'manual', 'auto']) {
-  test(`the line stands in ${mode}`, async ($, on) => {
+  test(`the status line stands in ${mode}`, async ($, on) => {
     const s = await open(any($), on, { agents: agents(2), kept: { cfg: { mode } } })
     expect(s.w.line).toContain('here 2 · all 2 · sessions 1')
-    expect((await draw(any($), FOOT)).svg).toBeDefined()
     await s.say('log')
-    expect((await draw(any($), FOOT)).svg).toBeDefined()
     expect(s.w.line).toContain('here 2')
   })
 }
@@ -374,7 +413,7 @@ for (const mode of ['log', 'manual', 'auto']) {
 test('/rubaduck forget takes the ducks away', async ($, on) => {
   const s = await open(any($), on, { agents: agents(2) })
   await s.say('forget')
-  expect((await draw(any($), FOOT)).svg).toBe(undefined)
+  expect((await draw(any($), FOOT, 'vscode')).text).toBe(undefined)
   await s.say('room on')
   expect((await stand(any($))).given).toBe(undefined)
 })
@@ -391,14 +430,10 @@ test('a drawing that fails leaves the text standing', async ($, on) => {
     }
     return ran
   })
-  const s = await open(any($), on, { agents: agents(2) })
-  const line = await draw(any($), FOOT)
-  expect(line.svg).toBe(undefined)
-  expect(line.text).toBe('here 2 · all 2 · sessions 1')
-  await s.say('room on')
+  await open(any($), on, { agents: agents(2) })
   const band = await draw(any($), BAND(), 'vscode')
   expect(band.svg).toBe(undefined)
   expect(band.text).toBe('here 2 · all 2 · sessions 1')
   expect((await stand(any($))).given).toBe(undefined)
-  expect((await draw(any($), FOOT)).text).toBe('here 2 · all 2 · sessions 1')
+  expect((await draw(any($), FOOT, 'vscode')).text).toBe('here 2 · all 2 · sessions 1')
 })

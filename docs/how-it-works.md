@@ -13,7 +13,7 @@ With agents at work, a reading older than 15 minutes gives no advice. At the goa
 
 ## All sessions
 
-The line reads `here 1 · all 3 · sessions 2`: agents alive in this session, agents alive in all sessions, and open sessions. Each session with the plugin leaves a small mark in the store. Rubaduck asks Claude Code for the list of open sessions, without a model turn. A session with no fresh mark is `unseen`: it is there, but its agents are not known. A listed session that is silent keeps the places of the agents it had.
+The counts read `here 1 · all 3 · sessions 2`, in the line of a terminal and of VS Code and in the answer to `/rubaduck`: agents alive in this session, agents alive in all sessions, and open sessions. Each session with the plugin leaves a small mark in the store. Rubaduck asks Claude Code for the list of open sessions, without a model turn. A session with no fresh mark is `unseen`: it is there, but its agents are not known. A listed session that is silent keeps the places of the agents it had, for up to 72 minutes; after that it is taken for closed.
 
 Sessions are counted only within one settings folder.
 
@@ -60,7 +60,9 @@ Rubaduck says `waiting for tests; more agents won’t help` (or `long commands`)
 
 ## The ducks
 
-The age of an agent duck follows its model: a duckling for Haiku, an ordinary duck for Sonnet, a clever one for Opus, a wise old one for Fable. A session duck wears a band on its wing; it sleeps when nothing happens and is a pale outline when unseen. In the desktop app up to 12 stand on the edge of the prompt, as many as fit, and the rest is `+N`. After `/rubaduck room off` up to 6 are in the bottom line instead. With reduced motion they stand still. VS Code draws them above the prompt with the numbers as text; a terminal shows text only.
+The age of an agent duck follows its model: a duckling for Haiku, an ordinary duck for Sonnet, a clever one for Opus, a wise old one for Fable. A session duck wears a band on its wing; it sleeps when nothing happens and is a pale outline when unseen. In the desktop app up to 12 stand on the edge of the prompt, as many as fit, and the rest is `+N`. With reduced motion they stand still. VS Code draws them above the prompt with the numbers as text; a terminal shows text only. `/rubaduck room off` takes the ducks away.
+
+The desktop app has no line of Rubaduck's at the bottom: not in the footer and not as a status line. `/rubaduck` gives the numbers there. In a session that a terminal draws too, the status line stays.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="ages-dark.svg">

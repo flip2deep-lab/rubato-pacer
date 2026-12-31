@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.1 (2026-12-31), a test version
+
+**New**
+- README in Russian and Chinese.
+
+**Changed**
+- The desktop app has no line of Rubaduck's at the bottom any more: no counts, no ducks there, no status line. The ducks stay on the edge of the prompt, `/rubaduck` gives the numbers, and `room off` now only takes the ducks away. A terminal and VS Code are as before.
+
+**Fixed**
+- A Claude Code that stopped answering inside a look or a start from the queue left the queue standing until a restart. Every such wait now ends, and the queue goes on once Claude Code answers again.
+- A rare extra agent: a session that fell asleep right after starting an agent stopped holding its place after two minutes.
+- A word for Claude that another plugin's hook refused was taken as said. It is tried again now, a minute later at the soonest.
+
+**Not checked yet:** `auto` against real windows, Windows, macOS. See [tests](docs/tests.md).
+
 ## 0.3.0 (2026-12-28), a test version
 
 The plugin has a new name: **Rubaduck**, formerly Rubato. The command is `/rubaduck`. The record of the earlier version is not carried over.
